@@ -1,5 +1,6 @@
 import type { Area, Project, Task } from './types';
 import type { Data } from './store';
+import { doneDay } from './dates.ts';
 
 const byOrder = (a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order;
 
@@ -8,6 +9,15 @@ export const isListed = (t: Task) => !t.logged_at && !t.deleted_at && t.status !
 
 export const isInbox = (t: Task) => !t.project_id && !t.area_id && !t.when_date && !t.someday;
 export const isToday = (t: Task, today: string) => !t.someday && t.when_date !== null && t.when_date <= today;
+
+/**
+ * Набор «день» для сумм «Сегодня» (26): задачи списка «Сегодня» + выполненные сегодня (по локальной дате),
+ * уже перенесённые в Журнал, если их дата ≤ сегодня. Выполненные без даты или с будущей датой не входят.
+ */
+export function todayDayTasks(tasks: Task[], today: string) {
+  return tasks.filter((t) => isToday(t, today) && (isListed(t)
+    || (t.status === 'completed' && !!t.logged_at && !t.deleted_at && !t.is_template && doneDay(t.completed_at) === today)));
+}
 
 /** Проекты в порядке меню: сначала без области, затем по областям. */
 export function projectsInMenuOrder(d: Pick<Data, 'areas' | 'projects'>) {
@@ -146,8 +156,9 @@ export function skillOf(d: Pick<Data, 'skills' | 'projects'>, t: Pick<Task, 'ski
 const est = (t: Task) => t.estimate_min ?? 0;
 
 /**
- * Блок «Сегодня» (спецификация, «Суммы часов»): осталось — оценки невыполненных задач дня (с «Вечером»);
- * запланировано — все задачи дня, включая выполненные; задачи N из M; полоса — доля выполненных часов.
+ * Блок «Сегодня» (спецификация, «Суммы часов»). Принимает набор «день» (`todayDayTasks`): выполненные сегодня
+ * считаются и после переноса в Журнал. Осталось — оценки невыполненных (с «Вечером»); запланировано — все задачи
+ * дня, включая выполненные; задачи N из M; полоса — доля выполненных часов.
  */
 export function todaySums(list: Task[]) {
   const planned = list.reduce((m, t) => m + est(t), 0);

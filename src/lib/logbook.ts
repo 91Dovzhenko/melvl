@@ -1,11 +1,10 @@
 import { useCallback, useEffect } from 'react';
 import { useStore, useToday } from './store';
-import { iso } from './dates';
+import { doneDay } from './dates';
+export { doneDay };
 import type { Project, Task } from './types';
 
 const nowISO = () => new Date().toISOString();
-/** Локальная дата выполнения (YYYY-MM-DD). */
-export const doneDay = (at: string | null) => (at ? iso(new Date(at)) : '');
 
 /**
  * Перенос в Журнал. Переносятся выполненные задачи и завершённые проекты (с их задачами).

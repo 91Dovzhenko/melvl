@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
 import { isNewTask } from '../lib/newTasks';
-import { isListed, isToday, projectProgress, todayGroups, todaySums } from '../lib/views';
+import { isListed, isToday, projectProgress, todayDayTasks, todayGroups, todaySums } from '../lib/views';
 import { TodaySumBlock } from '../ui/Sums';
 import { TaskList } from '../tasks/TaskList';
 import { useEditing, useNewTaskContext } from '../tasks/editing';
@@ -44,6 +44,8 @@ export function Today() {
     return t?.project_id ?? t?.area_id ?? 'none';
   };
   const list = store.tasks.filter((t) => isListed(t) && isToday(t, today));
+  // Суммы — по набору «день» (26): выполненное сегодня не выпадает из цифр после переноса в Журнал.
+  const dayTasks = todayDayTasks(store.tasks, today);
 
   // В «Сегодня» новая задача — с датой сегодня; под выделенной — в её же группе.
   useNewTaskContext({
@@ -61,7 +63,7 @@ export function Today() {
 
   return (
     <>
-      <BadgeHeader icon="today" title="Сегодня" lime right={list.length > 0 ? <TodaySumBlock {...todaySums(list)} /> : undefined} />
+      <BadgeHeader icon="today" title="Сегодня" lime right={dayTasks.length > 0 ? <TodaySumBlock {...todaySums(dayTasks)} /> : undefined} />
 
       <div className="view-row">
         <div className="events-slot">

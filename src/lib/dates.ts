@@ -6,6 +6,9 @@ export function iso(d: Date) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Локальная дата выполнения (YYYY-MM-DD) по отметке времени; '' — если отметки нет. */
+export const doneDay = (at: string | null) => (at ? iso(new Date(at)) : '');
+
 export function todayISO() { return iso(new Date()); }
 
 export function parseISO(s: string) {
