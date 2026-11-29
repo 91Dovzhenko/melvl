@@ -5,6 +5,8 @@ import { useStore, useToday } from '../lib/store';
 import { counts, projectProgress, sortedAreas } from '../lib/views';
 import type { Project } from '../lib/types';
 import { GROWTH, menuProjects, SECTIONS, useCharacterDot } from './Sidebar';
+import { areaLoad, OVER_COLOR, projectLoad } from '../lib/limits';
+import { addDays } from '../lib/dates';
 
 /** iPhone · Меню — отдельный экран. */
 export function PhoneMenu() {
@@ -61,7 +63,7 @@ export function PhoneMenu() {
           <div className="phone-card" key={a.id}>
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <Link to={`/area/${a.id}`} className="phone-row area" style={{ flex: 1 }}>
-                <Icon name="area" size={22} color="#5F635C" />
+                <Icon name="area" size={22} color={areaLoad(store, a.id, today, addDays(today, 1)).overToday ? OVER_COLOR : '#5F635C'} />
                 <span className="label">{a.name || 'Новая область'}</span>
               </Link>
               <button type="button" className="icon-btn44" aria-expanded={open} aria-label={open ? 'Свернуть' : 'Развернуть'}
@@ -80,9 +82,12 @@ export function PhoneMenu() {
 
 function PhoneProject({ p }: { p: Project }) {
   const store = useStore();
+  const today = useToday();
+  // Перебор дневного лимита проекта на сегодня — кольцо вариант А (28_ТЗ, ряд 8).
+  const over = projectLoad(store, p.id, today, addDays(today, 1)).overToday;
   return (
     <Link to={`/project/${p.id}`} className="phone-row project">
-      <Ring size={22} progress={projectProgress(store, p.id)} done={p.status === 'completed'} />
+      <Ring size={22} progress={projectProgress(store, p.id)} done={p.status === 'completed'} over={over} />
       <span className="label">{p.name || 'Новый проект'}</span>
       {p.is_quest && <Icon name="quest" size={14} color="#3D6A00" width={2.2} />}
     </Link>

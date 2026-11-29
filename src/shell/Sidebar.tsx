@@ -7,6 +7,8 @@ import type { Area, Project, Task } from '../lib/types';
 import { navDropChanges, placeAt, type NavTarget } from '../lib/reorder';
 import { useDnd, useDndList, useDragSource } from '../tasks/dnd';
 import { badgeOn } from '../lib/growth/growth';
+import { areaLoad, OVER_COLOR, projectLoad } from '../lib/limits';
+import { addDays } from '../lib/dates';
 
 export const SECTIONS: { path: string; label: string; icon: IconName; count?: 'inbox' | 'today' }[] = [
   { path: '/inbox', label: 'Входящие', icon: 'inbox', count: 'inbox' },
@@ -181,6 +183,9 @@ function ProjectGroup({ area, projects, navCls }: { area: Area | null; projects:
     },
   });
   const v = useDnd()?.view;
+  // Перебор дневного лимита области на сегодня — иконка терракотой, и на выбранном пункте тоже (28_ТЗ, ряд 8).
+  const today = useToday();
+  const areaOver = !!area && areaLoad(store, area.id, today, addDays(today, 1)).overToday;
   // Проект тянут в другую область — шапка области-цели подсвечена (как цель в меню).
   const headTarget = !!v && v.item.kind === 'project' && v.over?.list === listId && v.origin.list !== listId && !v.faded;
   const startArea = useDragSource(area ? { kind: 'area', id: area.id } : null, 'nav:areas');
@@ -197,7 +202,7 @@ function ProjectGroup({ area, projects, navCls }: { area: Area | null; projects:
         <NavLink to={`/area/${area.id}`} title={area.name} draggable={false} data-dnd-head data-drop-nav={'area:' + area.id}
           onPointerDown={startArea}
           className={({ isActive }) => 'nav-item area' + (isActive ? ' active' : '') + (headTarget ? ' drop-target' : navCls('area:' + area.id))}>
-          <Icon name="area" size={16} color="#5F635C" />
+          <Icon name="area" size={16} color={areaOver ? OVER_COLOR : '#5F635C'} />
           <span className="label">{area.name || 'Новая область'}</span>
         </NavLink>
       )}
@@ -247,14 +252,16 @@ function useTaskNavDrop() {
 
 function ProjectLink({ p, list, navCls }: { p: Project; list: string; navCls: (key: string | null) => string }) {
   const store = useStore();
+  const today = useToday();
   const done = p.status === 'completed';
+  const over = projectLoad(store, p.id, today, addDays(today, 1)).overToday;
   const start = useDragSource({ kind: 'project', id: p.id }, list);
   return (
     <NavLink to={`/project/${p.id}`} title={p.name} draggable={false} data-dnd-row={p.id} data-drop-nav={'project:' + p.id}
       onPointerDown={start}
       className={({ isActive }) => 'nav-item project' + (isActive ? ' active' : '') + navCls('project:' + p.id)}
       style={done ? { color: '#3D6A00' } : undefined}>
-      <Ring progress={projectProgress(store, p.id)} done={done} />
+      <Ring progress={projectProgress(store, p.id)} done={done} over={over} />
       <span className="label" style={done ? { fontWeight: 700 } : undefined}>{p.name || 'Новый проект'}</span>
       {p.is_quest && <Icon name="quest" size={12} color="#3D6A00" width={2.2} />}
     </NavLink>

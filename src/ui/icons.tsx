@@ -63,7 +63,9 @@ export function Icon({ name, size = 18, color = '#15171A', width = 1.8, style }:
 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0, ...style }}>
-      <path d={ICONS[name]} stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
+      {/* CSS-переменная (например, цвет перебора) — через style: в атрибуте stroke её понимают не все браузеры. */}
+      <path d={ICONS[name]} stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"
+        style={color.startsWith('var(') ? { stroke: color } : undefined} />
     </svg>
   );
 }
