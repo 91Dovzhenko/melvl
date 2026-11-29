@@ -4,6 +4,8 @@ export type Status = 'open' | 'completed' | 'canceled';
 
 export type Area = {
   id: string; name: string; sort_order: number; deleted_at: string | null;
+  /** Лимит часов в день, минуты (28_ТЗ, миграция 0008); null / нет — не задан. */
+  daily_limit_min?: number | null;
 };
 
 export type Project = {
@@ -11,6 +13,8 @@ export type Project = {
   default_skill_id: string | null; is_quest: boolean; quest_estimate_min: number | null;
   status: Status; completed_at: string | null; logged_at: string | null;
   sort_order: number; deleted_at: string | null;
+  /** Лимит часов в день, минуты (28_ТЗ, миграция 0008); null / нет — не задан. */
+  daily_limit_min?: number | null;
   /** Есть в базе; «Проекты» учёта времени — от новых к старым. */
   created_at?: string;
 };
