@@ -174,12 +174,15 @@ export const PREVIEW_SEED: Partial<Data> = {
     meas('g4', 0, 30, 71), meas('g4', 1, 23, 84), meas('g4', 2, 16, 93), meas('g4', 3, 9, 100), meas('g5', 0, 40, 50), meas('g7', 0, 90, 10000), meas('g7', 1, 60, 15000), meas('g7', 2, 30, 20000), meas('g7', 3, 5, 26000), meas('g6', 0, 60, 1)],
   areas: [
     { id: 'a1', name: 'Работа', sort_order: 1, deleted_at: null },
-    { id: 'a2', name: 'Учёба', sort_order: 2, deleted_at: null },
+    // Дневной лимит (28_ТЗ): у «Учёбы» 1:30 — сегодня 1:45 (свободная 0:45 + «Курс по рисованию» 1:00) → перебор области, проекты в своих лимитах.
+    { id: 'a2', name: 'Учёба', sort_order: 2, deleted_at: null, daily_limit_min: 90 },
     { id: 'a3', name: 'Блог', sort_order: 3, deleted_at: null },
   ],
+  // Дневной лимит (28_ТЗ): «Запуск нового лендинга» 6:00 — перебор сегодня; «Квартальный отчёт» 3:00 — в лимите;
+  // «Курс по рисованию» 1:00 — ровно на лимите сегодня, перебор завтра. У остальных лимита нет.
   projects: [
-    { id: 'p1', area_id: 'a1', name: 'Запуск нового лендинга', notes: 'Черновик структуры готов.', default_skill_id: 's8', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
-    { id: 'p2', area_id: 'a1', name: 'Квартальный отчёт для команды с очень длинным названием', notes: '', default_skill_id: 's2', is_quest: true, quest_estimate_min: 480, status: 'open', completed_at: null, logged_at: null, sort_order: 2, deleted_at: null },
+    { id: 'p1', area_id: 'a1', name: 'Запуск нового лендинга', notes: 'Черновик структуры готов.', default_skill_id: 's8', daily_limit_min: 360, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
+    { id: 'p2', area_id: 'a1', name: 'Квартальный отчёт для команды с очень длинным названием', notes: '', default_skill_id: 's2', daily_limit_min: 180, is_quest: true, quest_estimate_min: 480, status: 'open', completed_at: null, logged_at: null, sort_order: 2, deleted_at: null },
     { id: 'p4', area_id: 'a2', name: 'Видеоурок про свет', notes: '', default_skill_id: 's4', is_quest: true, quest_estimate_min: 240, status: 'open', completed_at: null, logged_at: null, sort_order: 3, deleted_at: null },
     { id: 'p5', area_id: 'a1', name: 'Финмодель для партнёров', notes: '', default_skill_id: 's10', is_quest: true, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 4, deleted_at: null },
     { id: 'p6', area_id: 'a2', name: 'Курс по монтажу', notes: '', default_skill_id: 's5', is_quest: true, quest_estimate_min: 50, status: 'completed', completed_at: at(5, 18), logged_at: at(5, 23), sort_order: 5, deleted_at: null },
@@ -188,7 +191,7 @@ export const PREVIEW_SEED: Partial<Data> = {
     { id: 'p9', area_id: 'a3', name: 'Разбор камер для начинающих — что купить на первый бюджет', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(18, 18), logged_at: at(17, 23), sort_order: 8, deleted_at: null, created_at: '2026-10-01T10:00:00Z' },
     { id: 'p12', area_id: 'a3', name: 'Ролик про штативы', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(30, 18), logged_at: at(29, 23), sort_order: 10, deleted_at: null, created_at: '2026-08-20T10:00:00Z' },
     { id: 'p10', area_id: 'a3', name: 'Идеи для роликов', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 9, deleted_at: null, created_at: '2026-09-01T10:00:00Z' },
-    { id: 'p3', area_id: 'a2', name: 'Курс по рисованию', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
+    { id: 'p3', area_id: 'a2', name: 'Курс по рисованию', notes: '', default_skill_id: null, daily_limit_min: 60, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
   ],
   tasks: [
     task({ project_id: 'p1', title: 'Собрать тексты для первого экрана', when_date: t, estimate_min: 45, when_set_at: at(1) }),
@@ -208,6 +211,9 @@ export const PREVIEW_SEED: Partial<Data> = {
     habitTemplate, ...habitCopies, ...questTasks, mixedTask, ...habitsLayout,
     task({ title: 'Купить подарок к выходным', when_date: addDays(t, 1), estimate_min: 30 }),
     task({ project_id: 'p3', title: 'Купить скетчбук', when_date: addDays(t, 1), estimate_min: 15 }),
+    // Дневной лимит (28_ТЗ): «Курс по рисованию» (лимит 1:00) — сегодня ровно 1:00, завтра 1:15 → перебор только завтра.
+    task({ project_id: 'p3', title: 'Повторить штриховку', when_date: addDays(t, 1), estimate_min: 60 }),
+    task({ area_id: 'a2', title: 'Прочитать главу про перспективу', when_date: t, estimate_min: 45 }),
   ],
   skills: ([
     ['Упаковка', 'creator', 'frame'], ['Сценарий', 'creator', 'pencil'], ['Речь на камеру', 'creator', 'mic'],

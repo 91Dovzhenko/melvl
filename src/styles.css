@@ -23,6 +23,9 @@
   --dark-hover: #2E3130;
   --on-dark: #B4B8B0;
   --scrim: rgba(21, 23, 26, .32);
+  /* Перебор дневного лимита (28_ТЗ, спецификация 21): цифра и прогресс кольца, дорожка кольца. */
+  --over: #B6553A;
+  --over-track: #F1D5CC;
 
   --font: Manrope, system-ui, -apple-system, sans-serif;
   --font-display: Unbounded, Manrope, sans-serif;
@@ -462,6 +465,10 @@ button.cal-cell:hover { background: var(--dark-hover); }
 .sheet .est-pop { padding: 0 0 4px; }
 .est-head { font-size: 12px; font-weight: 700; color: var(--on-dark); }
 .sheet .est-head { display: none; }
+/* Окно «Лимит в день» (28_ТЗ) — подпись под заголовком; перебор лимита — только цвет цифры. */
+.limit-hint { font-size: 12px; font-weight: 600; color: var(--on-dark); line-height: 1.4; margin: -2px 2px 2px; }
+.sheet .limit-hint { font-size: 14px; }
+.over-num { color: var(--over) !important; }
 .est-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .est-tile {
   height: 38px; border: 0; border-radius: 11px; background: var(--dark-btn); color: #FFFFFF; font-size: 15px; font-weight: 800;

@@ -17,13 +17,24 @@ export function TodaySumBlock({ left, planned, done, total, pct }: { left: numbe
   );
 }
 
-/** Проект / область: «сегодня» крупно, затем «завтра · позже · всего», без полосы. */
-export function PlanSumBlock({ today, tomorrow, later, total }: { today: number; tomorrow: number; later: number; total: number }) {
+/**
+ * Проект / область: «сегодня» крупно, затем «завтра · позже · всего», без полосы.
+ * Перебор дневного лимита (28_ТЗ): «сегодня» / «завтра» — только цвет `--over` и подсказка; «позже» и «всего» не красятся.
+ */
+export function PlanSumBlock({ today, tomorrow, later, total, limit = null, overToday = false, overTomorrow = false }: {
+  today: number; tomorrow: number; later: number; total: number;
+  limit?: number | null; overToday?: boolean; overTomorrow?: boolean;
+}) {
+  const tip = limit != null ? `Больше лимита в день (${fmtMin(limit)})` : undefined;
   return (
     <div className="sum-line" aria-label="Запланировано" style={{ minHeight: 34, flexShrink: 0 }}>
-      <div className="sum-big"><span className="sum-num">{fmtMin(today)}</span><span className="sum-cap">сегодня</span></div>
+      <div className="sum-big">
+        <span className={'sum-num' + (overToday ? ' over-num' : '')} title={overToday ? tip : undefined}>{fmtMin(today)}</span>
+        <span className="sum-cap">сегодня</span>
+      </div>
       <span className="sum-div" />
-      <div className="sum-small"><span className="sum-cap">завтра</span><b>{fmtMin(tomorrow)}</b></div>
+      <div className="sum-small"><span className="sum-cap">завтра</span>
+        <b className={overTomorrow ? 'over-num' : undefined} title={overTomorrow ? tip : undefined}>{fmtMin(tomorrow)}</b></div>
       <div className="sum-small"><span className="sum-cap">позже</span><b>{fmtMin(later)}</b></div>
       <div className="sum-small"><span className="sum-cap">всего</span><b>{fmtMin(total)}</b></div>
     </div>

@@ -1,5 +1,6 @@
 // Иконки — с листа «Спецификация для Claude Code»: сетка 24, контур 1,8, скруглённые концы, без заливок.
 import type { CSSProperties } from 'react';
+import { OVER_COLOR, OVER_TRACK } from '../lib/limits';
 
 export const ICONS = {
   inbox: 'M4 13h4.5l1.5 2.5h4l1.5-2.5H20 M4 13l2.2-7.2A2 2 0 0 1 8.1 4.4h7.8a2 2 0 0 1 1.9 1.4L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
@@ -25,6 +26,8 @@ export const ICONS = {
   deadline: 'M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18z M12 7.5v5 M12 16h.01',
   note: 'M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M14 3v5h5 M9 13h6 M9 17h4',
   quest: 'M6 21V4 M6 4h11l-2.5 4.5L17 13H6',
+  /** Дневной лимит — шкала (28_ТЗ). */
+  limit: 'M4.5 16.5a7.5 7.5 0 1 1 15 0 M12 16.5l3.6-4.3 M7.5 20h9',
   move: 'M5 12h14 M13 6l6 6-6 6',
   plus: 'M12 5v14 M5 12h14',
   more: 'M5 12h.01 M12 12h.01 M19 12h.01',
@@ -66,7 +69,8 @@ export function Icon({ name, size = 18, color = '#15171A', width = 1.8, style }:
 }
 
 /** Кольцо прогресса проекта. Меню 16 (r5,5, линия 2,5), группа 18 (r7, 3), заголовок 28 (r11, 4). */
-export function Ring({ progress, size = 16, done = false }: { progress: number; size?: 16 | 18 | 22 | 28; done?: boolean }) {
+/** Кольцо проекта. `over` — перебор дневного лимита на сегодня (28_ТЗ, вариант А): прогресс и дорожка терракотой. */
+export function Ring({ progress, size = 16, done = false, over = false }: { progress: number; size?: 16 | 18 | 22 | 28; done?: boolean; over?: boolean }) {
   const cfg = { 16: [5.5, 2.5], 18: [7, 3], 22: [6, 2.6], 28: [11, 4] }[size];
   const vb = size === 22 ? 18 : size;
   const [r, w] = cfg;
@@ -83,9 +87,9 @@ export function Ring({ progress, size = 16, done = false }: { progress: number; 
   const p = Math.max(0, Math.min(1, progress));
   return (
     <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} aria-hidden="true" style={{ flexShrink: 0 }}>
-      <circle cx={c} cy={c} r={r} fill="none" stroke="#E3E5DF" strokeWidth={w} />
+      <circle cx={c} cy={c} r={r} fill="none" stroke="#E3E5DF" strokeWidth={w} style={over ? { stroke: OVER_TRACK } : undefined} />
       {p > 0 && (
-        <circle cx={c} cy={c} r={r} fill="none" stroke="#3D6A00" strokeWidth={w}
+        <circle cx={c} cy={c} r={r} fill="none" stroke="#3D6A00" strokeWidth={w} style={over ? { stroke: OVER_COLOR } : undefined}
           transform={`rotate(-90 ${c} ${c})`} strokeDasharray={`${(p * len).toFixed(2)} ${len.toFixed(2)}`} />
       )}
     </svg>

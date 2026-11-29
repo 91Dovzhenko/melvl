@@ -15,6 +15,7 @@ import { planSums } from '../lib/views';
 import { PlanSumBlock } from '../ui/Sums';
 import { useToday } from '../lib/store';
 import { goTo } from '../lib/navBridge';
+import { projectLoad } from '../lib/limits';
 
 export function ProjectScreen() {
   const { id = '' } = useParams();
@@ -26,7 +27,7 @@ export function ProjectScreen() {
   const loc = useLocation();
   const [renameSignal, setRenameSignal] = useState(0);
   const [showLogged, setShowLogged] = useState(false);
-  const [pop, setPop] = useState<{ kind: 'skill' | 'quest'; anchor: HTMLElement } | null>(null);
+  const [pop, setPop] = useState<{ kind: 'skill' | 'quest' | 'limit'; anchor: HTMLElement } | null>(null);
   const [ask, setAsk] = useState(false);
   const p = store.projects.find((x) => x.id === id);
   const all = projectTasks(store, id);
@@ -65,13 +66,17 @@ export function ProjectScreen() {
   // Квест: сделано — сумма оценок выполненных задач проекта; план — оценка квеста.
   const questDone = all.filter((t) => t.status === 'completed').reduce((m, t) => m + (t.estimate_min ?? 0), 0);
   const isNew = (loc.state as { rename?: boolean } | null)?.rename;
+  // Дневной лимит (28_ТЗ): перебор — только цвет «сегодня» / «завтра»; на сегодня — ещё и кольцо (вариант А).
+  const tomorrow = addDays(today, 1);
+  const lim = p.daily_limit_min ?? null;
+  const load = projectLoad(store, p.id, today, tomorrow);
 
   return (
     <>
       <header style={{ display: 'flex', alignItems: 'flex-start', columnGap: 12, rowGap: 14, flexWrap: 'wrap' }}>
         <button type="button" aria-label={done ? 'Вернуть проект в работу' : 'Завершить проект'}
           title={done ? 'Вернуть проект в работу' : 'Завершить проект'} onClick={onRing} style={{ cursor: 'pointer', width: 32, height: 32, marginTop: 1, border: 0, background: 'transparent', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <Ring size={28} progress={projectProgress(store, p.id)} done={p.status === 'completed'} />
+          <Ring size={28} progress={projectProgress(store, p.id)} done={p.status === 'completed'} over={load.overToday} />
         </button>
         <div style={{ flex: phone ? '1 1 0' : '1 1 320px', minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
           <EditableTitle value={p.name} placeholder="Новый проект" autoFocus={isNew} focusSignal={renameSignal}
@@ -96,17 +101,31 @@ export function ProjectScreen() {
         </div>
         {/* На узкой ширине блок часов уходит под заголовок отдельной строкой (спецификация, «Длинные названия»). */}
         <div style={phone ? { flexBasis: '100%' } : { flexShrink: 0 }}>
-          <PlanSumBlock {...planSums(all, today, addDays(today, 1))} />
+          <PlanSumBlock {...planSums(all, today, tomorrow)} limit={lim} overToday={load.overToday} overTomorrow={load.overTomorrow} />
         </div>
       </header>
 
-      <div className="props">
+      {/* Зазор от строки заголовка до плашек — 8 px на Mac и iPhone (28_ТЗ, холст ряд 1). */}
+      <div className="props" style={{ marginTop: phone ? -6 : -12 }}>
         <button type="button" className="pill" onClick={(e) => setPop({ kind: 'skill', anchor: e.currentTarget })}
           aria-label="Навык по умолчанию: изменить">
           <Icon name="skill" size={14} color="#3E423C" width={1.9} />
           <span>Навык по умолчанию</span><b>{skill?.name ?? 'не задан'}</b>
           <Icon name="chevronDown" size={12} color="#5F635C" width={2.2} />
         </button>
+        {lim !== null ? (
+          <button type="button" className="pill" onClick={(e) => setPop({ kind: 'limit', anchor: e.currentTarget })}
+            aria-label="Лимит в день: изменить">
+            <Icon name="limit" size={14} color="#3E423C" width={2} />
+            <span>Лимит в день</span><b>{fmtMin(lim)}</b>
+            <Icon name="chevronDown" size={12} color="#5F635C" width={2.2} />
+          </button>
+        ) : (
+          <button type="button" className="pill dashed" onClick={(e) => setPop({ kind: 'limit', anchor: e.currentTarget })}
+            aria-label="Лимит в день: задать">
+            <Icon name="limit" size={14} color="#8E9289" width={2} />Лимит в день
+          </button>
+        )}
         {p.is_quest ? (
           <button type="button" className="pill" style={{ border: '1px solid #DCEFB0', background: '#F5FBE6', gap: 8 }}
             aria-label="Оценка квеста: изменить" onClick={(e) => setPop({ kind: 'quest', anchor: e.currentTarget })}>
@@ -130,6 +149,10 @@ export function ProjectScreen() {
       {pop?.kind === 'skill' && (
         <SkillPicker forProject anchor={pop.anchor} onClose={() => setPop(null)} value={p.default_skill_id}
           onPick={(id) => store.patch('projects', p.id, { default_skill_id: id })} />
+      )}
+      {pop?.kind === 'limit' && (
+        <EstimatePicker kind="limit" anchor={pop.anchor} onClose={() => setPop(null)} value={lim}
+          onPick={(v) => store.patch('projects', p.id, { daily_limit_min: v })} />
       )}
       {pop?.kind === 'quest' && (
         <EstimatePicker anchor={pop.anchor} onClose={() => setPop(null)} value={p.quest_estimate_min}

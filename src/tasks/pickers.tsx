@@ -6,6 +6,7 @@ import { Icon, ICONS } from '../ui/icons';
 import { Pop, PopItem, PopSep, type Anchor } from '../ui/Pop';
 import { SKILL_ICONS } from '../ui/skillIcons';
 import { useIsPhone } from '../ui/useIsPhone';
+import { LIMIT_QUICK } from '../lib/limits';
 
 type When = Pick<Task, 'when_date' | 'when_evening' | 'someday'>;
 
@@ -103,35 +104,49 @@ export function parseEstimate(s: string): number | null {
   return null;
 }
 
-/** Окно оценки: плитки 0:15 … 2:30, «3:00+» → своё значение, «Своё» (ч:мм), «Убрать оценку». */
-export function EstimatePicker({ value, anchor, onPick, onClose }: {
+/**
+ * Окно оценки: плитки 0:15 … 2:30, «3:00+» → своё значение, «Своё» (ч:мм), «Убрать оценку».
+ * `kind="limit"` — окно «Лимит в день» (28_ТЗ): подпись, плитки 2:00 … 8:00 без «3:00+», «Убрать лимит».
+ */
+export function EstimatePicker({ value, anchor, onPick, onClose, kind = 'estimate' }: {
   value: number | null; anchor: Anchor | null; onPick: (v: number | null) => void; onClose: () => void;
+  /** 'limit' — окно «Лимит в день» (28_ТЗ): то же окно, свои плитки, подпись и «Убрать лимит». */
+  kind?: 'estimate' | 'limit';
 }) {
-  const [own, setOwn] = useState(value !== null && !PRESETS.includes(value) ? fmtMin(value) : '');
+  const limit = kind === 'limit';
+  const presets = limit ? LIMIT_QUICK : PRESETS;
+  const title = limit ? 'Лимит в день' : 'Оценка времени';
+  const max = limit ? 1440 : Infinity; // лимит — не больше суток (ограничение в базе, 0008)
+  const [own, setOwn] = useState(value !== null && !presets.includes(value) ? fmtMin(value) : '');
   const ownRef = useRef<HTMLInputElement>(null);
   const pick = (v: number | null) => { onClose(); onPick(v); };
   const ownMin = parseEstimate(own);
+  const ownOk = ownMin !== null && ownMin > 0 && ownMin <= max;
+  const ownId = limit ? 'own-limit' : 'own-est';
   return (
-    <Pop anchor={anchor} onClose={onClose} title="Оценка времени" width={256}>
+    <Pop anchor={anchor} onClose={onClose} title={title} width={256}>
       <div className="est-pop">
-        <span className="est-head">Оценка времени</span>
+        <span className="est-head">{title}</span>
+        {limit && <span className="limit-hint">Подсветим «сегодня» и «завтра», если набрано больше. Это подсказка, не запрет.</span>}
         <div className="est-grid">
-          {PRESETS.map((m) => (
+          {presets.map((m) => (
             <button key={m} type="button" className={'est-tile' + (value === m ? ' selected' : '')} aria-pressed={value === m}
               onClick={() => pick(m)}>{fmtMin(m)}</button>
           ))}
-          <button type="button" className={'est-tile' + (value !== null && value >= 180 ? ' selected' : '')}
-            onClick={() => { setOwn(value !== null && value >= 180 ? fmtMin(value) : '3:00'); setTimeout(() => ownRef.current?.select()); }}>
-            3:00+
-          </button>
+          {!limit && (
+            <button type="button" className={'est-tile' + (value !== null && value >= 180 ? ' selected' : '')}
+              onClick={() => { setOwn(value !== null && value >= 180 ? fmtMin(value) : '3:00'); setTimeout(() => ownRef.current?.select()); }}>
+              3:00+
+            </button>
+          )}
         </div>
-        <form className="est-own" onSubmit={(e) => { e.preventDefault(); if (ownMin !== null && ownMin > 0) pick(ownMin); }}>
-          <label htmlFor="own-est">Своё</label>
-          <input id="own-est" ref={ownRef} type="text" inputMode="numeric" placeholder="ч:мм" value={own}
+        <form className="est-own" onSubmit={(e) => { e.preventDefault(); if (ownOk) pick(ownMin); }}>
+          <label htmlFor={ownId}>Своё</label>
+          <input id={ownId} ref={ownRef} type="text" inputMode="numeric" placeholder="ч:мм" value={own}
             onChange={(e) => setOwn(e.target.value)} enterKeyHint="done" />
-          <button type="submit" className="est-ok" disabled={ownMin === null || ownMin <= 0}>OK</button>
+          <button type="submit" className="est-ok" disabled={!ownOk}>OK</button>
         </form>
-        {value !== null && <PopItem label="Убрать оценку" muted onClick={() => pick(null)} />}
+        {value !== null && <PopItem label={limit ? 'Убрать лимит' : 'Убрать оценку'} muted onClick={() => pick(null)} />}
       </div>
     </Pop>
   );
