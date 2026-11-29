@@ -3,6 +3,8 @@ import { useStore, useToday } from './store';
 import { doneDay } from './dates';
 export { doneDay };
 import type { Project, Task } from './types';
+// Правила отметки и переноса — общие с функцией `mcp` (30_ТЗ).
+import { completeFields as completeFieldsAt, logNowTargets } from '../../supabase/functions/_shared/melvl/logbook.ts';
 
 const nowISO = () => new Date().toISOString();
 
@@ -14,14 +16,7 @@ export function useLogbook() {
   const store = useStore();
   const logNow = useCallback((before?: string, silent?: boolean) => {
     const at = nowISO();
-    const doneBefore = (x: { completed_at: string | null }) => !before || (x.completed_at !== null && doneDay(x.completed_at) < before);
-    const projects = store.projects.filter((p) => p.status === 'completed' && !p.logged_at && doneBefore(p));
-    const projectIds = new Set(projects.map((p) => p.id));
-    const tasks = store.tasks.filter((t) => !t.logged_at && !t.deleted_at && (
-      (t.status === 'completed' && doneBefore(t)) ||
-      (t.project_id !== null && projectIds.has(t.project_id) && t.status !== 'open')
-    ));
-    const n = tasks.filter((t) => t.status === 'completed').length + projects.length;
+    const { tasks, projects, count: n } = logNowTargets(store, doneDay, before);
     if (!tasks.length && !projects.length) {
       if (!silent) store.toast('Нечего переносить в Журнал');
       return 0;
@@ -52,6 +47,5 @@ export function useAutoLog() {
 
 /** Поля при отметке «выполнено»: в режиме «сразу» задача сразу уходит в Журнал. */
 export function completeFields(mode: string): Partial<Task> & Partial<Project> {
-  const at = nowISO();
-  return { status: 'completed', completed_at: at, ...(mode === 'immediately' ? { logged_at: at } : {}) };
+  return completeFieldsAt(mode, nowISO());
 }

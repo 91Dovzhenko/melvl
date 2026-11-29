@@ -22,9 +22,11 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "src"
+    "src",
+    "supabase/functions/_shared"
   ],
   "exclude": [
-    "src/**/__tests__"
+    "src/**/__tests__",
+    "supabase/functions/_shared/**/__tests__"
   ]
 }

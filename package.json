@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build && cp dist/index.html dist/404.html",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "TZ=Europe/Moscow node --test 'src/**/__tests__/*.test.ts'"
+    "test": "TZ=Europe/Moscow node --test 'src/**/__tests__/*.test.ts' 'supabase/functions/_shared/**/__tests__/*.test.ts'"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

@@ -1,36 +1,22 @@
 import type { Area, Project, Task } from './types';
 import type { Data } from './store';
 import { doneDay } from './dates.ts';
-
-const byOrder = (a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order;
-
-/** Видна в списках: не удалена и не перенесена в Журнал; отменённые не показываем. */
-export const isListed = (t: Task) => !t.logged_at && !t.deleted_at && t.status !== 'canceled' && !t.is_template;
-
-export const isInbox = (t: Task) => !t.project_id && !t.area_id && !t.when_date && !t.someday;
-export const isToday = (t: Task, today: string) => !t.someday && t.when_date !== null && t.when_date <= today;
+// Правила списков, общие с функцией `mcp` (30_ТЗ).
+import { byOrder, isInbox as isInboxTask, isListed, isToday, projectsInMenuOrder, todayDayTasks as todayDayTasksBy } from '../../supabase/functions/_shared/melvl/views.ts';
+export { counts, isInbox, isListed, isToday, orderAfter, planSums, projectsInMenuOrder, skillOf } from '../../supabase/functions/_shared/melvl/views.ts';
 
 /**
  * Набор «день» для сумм «Сегодня» (26): задачи списка «Сегодня» + выполненные сегодня (по локальной дате),
  * уже перенесённые в Журнал, если их дата ≤ сегодня. Выполненные без даты или с будущей датой не входят.
  */
 export function todayDayTasks(tasks: Task[], today: string) {
-  return tasks.filter((t) => isToday(t, today) && (isListed(t)
-    || (t.status === 'completed' && !!t.logged_at && !t.deleted_at && !t.is_template && doneDay(t.completed_at) === today)));
-}
-
-/** Проекты в порядке меню: сначала без области, затем по областям. */
-export function projectsInMenuOrder(d: Pick<Data, 'areas' | 'projects'>) {
-  const listed = d.projects.filter((p) => !p.logged_at && p.status !== 'canceled');
-  const loose = listed.filter((p) => !p.area_id).sort(byOrder);
-  const areas = [...d.areas].sort(byOrder);
-  return [...loose, ...areas.flatMap((a) => listed.filter((p) => p.area_id === a.id).sort(byOrder))];
+  return todayDayTasksBy(tasks, today, doneDay);
 }
 
 export function sortedAreas(d: Pick<Data, 'areas'>) { return [...d.areas].sort(byOrder); }
 
 export function inboxTasks(d: Pick<Data, 'tasks'>) {
-  return d.tasks.filter((t) => isListed(t) && isInbox(t)).sort(byOrder);
+  return d.tasks.filter((t) => isListed(t) && isInboxTask(t)).sort(byOrder);
 }
 
 export type Group = { key: string; kind: 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
@@ -122,35 +108,8 @@ export function projectProgress(d: Pick<Data, 'tasks'>, projectId: string) {
   return own.filter((t) => t.status === 'completed').length / own.length;
 }
 
-export function counts(d: Pick<Data, 'tasks'>, today: string) {
-  const open = d.tasks.filter((t) => isListed(t) && t.status === 'open');
-  return {
-    inbox: open.filter(isInbox).length,
-    today: open.filter((t) => isToday(t, today)).length,
-  };
-}
-
 export function projectName(d: Pick<Data, 'projects'>, id: string | null) {
   return id ? d.projects.find((p) => p.id === id)?.name ?? '' : '';
-}
-
-/** Порядок для вставки после задачи `after` в списке `list` (или в конец) по полю `key`. */
-export function orderAfter(list: Task[], after: Task | undefined, key: 'sort_order' | 'today_order' = 'sort_order') {
-  const sorted = [...list].sort((a, b) => a[key] - b[key]);
-  if (!after) return (sorted.at(-1)?.[key] ?? 0) + 1;
-  const i = sorted.findIndex((x) => x.id === after.id);
-  const next = sorted[i + 1];
-  return next ? (after[key] + next[key]) / 2 : after[key] + 1;
-}
-
-/** Навык задачи: свой или «из проекта» (если у задачи не задан, а у проекта есть навык по умолчанию). */
-export function skillOf(d: Pick<Data, 'skills' | 'projects'>, t: Pick<Task, 'skill_id' | 'project_id'> & { no_skill?: boolean }) {
-  if (t.skill_id) return { skill: d.skills.find((s) => s.id === t.skill_id), inherited: false };
-  // «Без навыка» явно (п. 7, 17_ТЗ): навык проекта не берётся.
-  if (t.no_skill) return { skill: undefined, inherited: false };
-  const p = t.project_id ? d.projects.find((x) => x.id === t.project_id) : undefined;
-  const skill = p?.default_skill_id ? d.skills.find((s) => s.id === p.default_skill_id) : undefined;
-  return { skill, inherited: !!skill };
 }
 
 const est = (t: Task) => t.estimate_min ?? 0;
@@ -165,18 +124,4 @@ export function todaySums(list: Task[]) {
   const left = list.filter((t) => t.status === 'open').reduce((m, t) => m + est(t), 0);
   const done = list.filter((t) => t.status === 'completed').length;
   return { left, planned, done, total: list.length, pct: planned ? (planned - left) / planned : 0 };
-}
-
-/**
- * Проект и область: сегодня (включая просроченные), завтра, позже (после завтра и без даты), всего.
- * Выполненные, «Когда-нибудь» и задачи без оценки не считаются.
- */
-export function planSums(tasks: Task[], today: string, tomorrow: string) {
-  const open = tasks.filter((t) => isListed(t) && t.status === 'open' && !t.someday);
-  const sum = (f: (t: Task) => boolean) => open.filter(f).reduce((m, t) => m + est(t), 0);
-  const tToday = sum((t) => t.when_date !== null && t.when_date <= today);
-  const tTomorrow = sum((t) => t.when_date === tomorrow);
-  const tLater = sum((t) => t.when_date === null || t.when_date > tomorrow);
-  return { today: tToday, tomorrow: tTomorrow, later: tLater, total: tToday + tTomorrow + tLater,
-    noEstimate: open.filter((t) => t.estimate_min === null).length };
 }
