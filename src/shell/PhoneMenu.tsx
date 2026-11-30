@@ -46,7 +46,7 @@ export function PhoneMenu() {
           <Link key={g.path} to={g.path} className="phone-row">
             <Icon name={g.icon} size={22} />
             <span className="label">{g.label}</span>
-            {g.dot && dot && <span className="badge-dot phone" role="img" aria-label="Новый уровень" />}
+            {g.dot && dot && <span className="badge-dot badge-dot-phone" role="img" aria-label="Новый уровень" />}
           </Link>
         ))}
       </div>

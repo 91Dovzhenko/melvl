@@ -742,8 +742,10 @@ button.cal-cell:hover { background: var(--dark-hover); }
 
 /* ───────── Этап 2 · «Персонаж» (холст: ряд «Персонаж», Спецификация, раздел 10) ───────── */
 .content.content-wide { max-width: 1040px; padding: 32px 40px 48px; }
-.badge-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent-dark); box-shadow: 0 0 0 3px rgba(197, 242, 90, .7); margin-right: 4px; flex-shrink: 0; }
-.badge-dot.phone { width: 9px; height: 9px; border-radius: 5px; margin-right: 8px; }
+/* Точки «новый уровень» и «новая задача»: размер зафиксирован со всех сторон (min/max, flex: none, без padding) —
+   чтобы чужое правило (как .phone { min-height: 100dvh } в задаче 32) не могло их растянуть. */
+.badge-dot { width: 8px; height: 8px; min-width: 8px; max-width: 8px; min-height: 8px; max-height: 8px; padding: 0; box-sizing: border-box; flex: none; align-self: center; border-radius: 4px; background: var(--accent-dark); box-shadow: 0 0 0 3px rgba(197, 242, 90, .7); margin-right: 4px; }
+.badge-dot.badge-dot-phone { width: 9px; height: 9px; min-width: 9px; max-width: 9px; min-height: 9px; max-height: 9px; border-radius: 5px; margin-right: 8px; }
 .char-page { display: flex; flex-direction: column; gap: 28px; }
 .char-tree-card { border: 1px solid var(--line); border-radius: 28px; padding: 20px 24px 16px; display: flex; flex-direction: column; gap: 4px; }
 .char-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -1493,7 +1495,7 @@ a.nav2:hover { background: var(--chip-hover); }
 .row-mac:hover .skill-hover { opacity: 1; }
 .row-mac.selected .skill-hover { background: linear-gradient(90deg, rgba(245, 251, 230, 0) 0, #F5FBE6 26px); }
 .skill-hover .skill-pill { line-height: 18px; }
-.new-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-dark); box-shadow: 0 0 0 3px rgba(197, 242, 90, .75); margin: 0 2px; flex-shrink: 0; }
+.new-dot { width: 8px; height: 8px; min-width: 8px; max-width: 8px; min-height: 8px; max-height: 8px; padding: 0; box-sizing: border-box; flex: none; align-self: center; border-radius: 50%; background: var(--accent-dark); box-shadow: 0 0 0 3px rgba(197, 242, 90, .75); margin: 0 2px; }
 /* Плашка «Новые задачи · N» над списком «Сегодня» (п. 9, раздел 18) */
 .new-banner { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 6px 6px 14px; background: #F5FBE6; border: 1px solid #DCEFB0; border-radius: 14px; }
 .new-banner .new-dot { margin: 0 2px 0 0; }
