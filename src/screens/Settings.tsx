@@ -17,6 +17,8 @@ import { useIsPhone } from '../ui/useIsPhone';
 import { LEVEL_TABLE_ROWS, levelTable, type LevelKind } from '../lib/growth/levels';
 import { fmtMin } from '../lib/dates';
 import { TimeSettingsSection } from './time/TimeSettings';
+import { ClaudeSection, grantsValue, useClaudeGrants } from './claude/ClaudeSection';
+import { CL } from './claude/icons';
 
 const D = {
   account: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M4.5 20a7.5 7.5 0 0 1 15 0',
@@ -25,7 +27,7 @@ const D = {
   skills: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
   about: 'M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18z M12 11v5 M12 7.5h.01',
   calendars: 'M7 5h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z M4 10h16 M8 3v4 M16 3v4',
-  claude: 'M5 5h14v11H10l-5 4z M9 10h6',
+  claude: CL.claude,
   time: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M12 7.5V12l3 2',
   grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
 };
@@ -36,13 +38,13 @@ const SECTIONS = [
   { key: 'today', label: 'Сегодня' },
   { key: 'skills', label: 'Навыки' },
   { key: 'time', label: 'Учёт времени' },
+  { key: 'claude', label: 'Claude' },
   { key: 'about', label: 'О приложении' },
 ] as const;
 type SectionKey = typeof SECTIONS[number]['key'];
 
 const LATER = [
   { label: 'Календари', stage: 'этап 3', d: D.calendars },
-  { label: 'Claude', stage: 'этап 4', d: D.claude },
 ];
 
 const LOG_MODES: { value: Settings['log_mode']; label: string; hint: string }[] = [
@@ -69,6 +71,7 @@ export function SettingsScreen() {
   const store = useStore();
   const account = useAccount();
   useNewTaskContext({ defaults: {}, list: [], onNew: () => {} });
+  const claude = useClaudeGrants();
 
   const cur = (SECTIONS.find((s) => s.key === section)?.key ?? (phone ? null : 'account')) as SectionKey | null;
   const values: Record<SectionKey, string> = {
@@ -77,6 +80,7 @@ export function SettingsScreen() {
     today: store.settings.today_view === 'list' ? 'Списком' : 'По проектам',
     skills: String(store.skills.length),
     time: String(store.time_categories.length || ''),
+    claude: grantsValue(claude),
     about: '',
   };
 
@@ -111,7 +115,7 @@ export function SettingsScreen() {
     return (
       <>
         <h1 className="title" style={{ fontSize: 25, marginBottom: 4 }}>{SECTIONS.find((s) => s.key === cur)!.label}</h1>
-        <Section k={cur} />
+        <Section k={cur} claude={claude} />
       </>
     );
   }
@@ -131,6 +135,8 @@ export function SettingsScreen() {
               <NavLink key={s.key} to={`/settings/${s.key}`} className={() => 'set-nav' + (s.key === cur ? ' current' : '')}
                 aria-current={s.key === cur ? 'page' : undefined}>
                 <Glyph d={D[s.key]} />{s.label}
+                {/* Тихое значение справа — только у «Claude» (холст v11). */}
+                {s.key === 'claude' && values.claude && <span className="set-val">{values.claude}</span>}
               </NavLink>
             ))}
           </div>
@@ -145,7 +151,7 @@ export function SettingsScreen() {
           </div>
         </nav>
         <div style={{ flex: '1 1 420px', minWidth: 0, maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Section k={cur!} />
+          <Section k={cur!} claude={claude} />
         </div>
       </div>
     </>
@@ -173,7 +179,7 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   );
 }
 
-function Section({ k }: { k: SectionKey }) {
+function Section({ k, claude }: { k: SectionKey; claude: ReturnType<typeof useClaudeGrants> }) {
   const store = useStore();
   const account = useAccount();
   if (k === 'account') {
@@ -234,6 +240,7 @@ function Section({ k }: { k: SectionKey }) {
   }
   if (k === 'skills') return <SkillsSection />;
   if (k === 'time') return <TimeSettingsSection />;
+  if (k === 'claude') return <ClaudeSection state={claude} />;
   return (
     <>
       <Head title="О приложении" />

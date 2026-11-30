@@ -1,0 +1,9 @@
+# Настройки Supabase CLI для деплоя функций (30_ТЗ). Только то, что нужно `supabase functions deploy`.
+# Настройки Auth (OAuth-сервер, ключи подписи) задаются в дашборде, не здесь:
+# НЕ запускать `supabase config push` с этим файлом — он перезапишет настройки проекта значениями по умолчанию.
+project_id = "melvl"
+
+[functions.mcp]
+# Встроенная проверка JWT выключена: токен проверяет middleware (@supabase/server, withSupabase({ auth: 'user' })),
+# иначе шлюз не пропустит запросы OAuth-discovery без токена.
+verify_jwt = false

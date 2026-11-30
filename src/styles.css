@@ -1519,3 +1519,74 @@ body.dnd-on, body.dnd-on * { user-select: none !important; -webkit-user-select: 
 .drop-day .day-head { border-bottom-color: #DCEFB0; }
 /* «Сегодня»: группа-цель при переносе в другой проект — подсветка без сдвига строк (отступ гасится отрицательным полем). */
 .group.drop-group { background: #F5FBE6; box-shadow: inset 0 0 0 1.5px #DCEFB0; border-radius: 14px; padding: 12px 16px 10px; margin: -12px -16px -10px; }
+
+/* ───────── Claude: Настройки → «Claude» и экран доступа (30_ТЗ; холст v11, зона «Claude — 29_ТЗ») ───────── */
+.set-nav .set-val{margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-muted);}
+.set-nav.current .set-val{color: var(--text-2);}
+.cl-cap{font-size: 11px; font-weight: 800; color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; padding: 12px 16px 4px;}
+.phone .cl-cap{font-size: 12px; padding: 14px 16px 4px;}
+.cl-conn{display: flex; align-items: center; gap: 12px; padding: 10px 16px 12px;}
+.cl-conn + .cl-conn{border-top: 1px solid #F0F1EC; padding-top: 12px;}
+.cl-ic{width: 34px; height: 34px; border-radius: 17px; background: var(--accent-bg); display: flex; align-items: center; justify-content: center; flex-shrink: 0;}
+.phone .cl-ic{width: 38px; height: 38px; border-radius: 19px;}
+.cl-conn-text{flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;}
+.cl-name{font-size: 14px; font-weight: 800; overflow-wrap: anywhere; line-height: 1.35;}
+.phone .cl-name{font-size: 16px;}
+.cl-meta{font-size: 12px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums;}
+.phone .cl-meta{font-size: 13px;}
+.cl-off{height: 32px; border: 0; border-radius: 10px; background: var(--chip); padding: 0 12px; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; font-family: inherit; flex-shrink: 0;}
+.cl-off:hover{background: var(--chip-hover);}
+.phone .cl-off{height: 36px; font-size: 14px; border-radius: 12px;}
+.cl-more{display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 16px; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); cursor: pointer; text-align: left;}
+.cl-more:hover{background: var(--bg-quiet);}
+.phone .cl-more{font-size: 16px; padding: 14px 16px;}
+.cl-more-head{display: flex; align-items: center; justify-content: space-between; border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; color: var(--text);}
+.cl-steps{list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px;}
+.cl-steps li{display: flex; gap: 12px; align-items: flex-start; font-size: 14px; font-weight: 600; color: var(--text-2); line-height: 1.5;}
+.phone .cl-steps li{font-size: 15px;}
+.cl-steps b{color: var(--text); font-weight: 800;}
+.cl-num{width: 22px; height: 22px; border-radius: 11px; background: var(--chip); color: var(--text); font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 0; font-variant-numeric: tabular-nums;}
+.cl-field-row{display: flex; gap: 8px; align-items: stretch;}
+.phone .cl-field-row{flex-direction: column;}
+.cl-field{flex: 1; min-width: 0; min-height: 40px; box-sizing: border-box; display: flex; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-quiet); font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; line-height: 1.4; user-select: all;}
+.phone .cl-field{font-size: 14px; min-height: 46px;}
+.cl-copy{height: 40px; border: 0; border-radius: 12px; background: var(--chip); padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; flex-shrink: 0; min-width: 136px;}
+.cl-copy:hover{background: var(--chip-hover);}
+.cl-copy.done{color: #3D6A00;}
+.phone .cl-copy{height: 46px; font-size: 15px; border-radius: 14px;}
+.cl-desk{display: flex; gap: 10px; align-items: flex-start; background: var(--bg-quiet); border-radius: 14px; padding: 10px 12px; font-size: 14px; font-weight: 600; color: var(--text-2); line-height: 1.45;}
+.cl-desk b{color: var(--text); font-weight: 800;}
+.cl-can{gap: 10px;}
+.cl-can-row{display: flex; gap: 10px; align-items: flex-start; font-size: 13px; font-weight: 600; color: var(--text-2); line-height: 1.5;}
+.cl-can-row svg{margin-top: 2px;}
+.cl-can-row b{color: var(--text); font-weight: 700;}
+.phone .cl-can-row{font-size: 14px;}
+.cl-dark{height: 40px; border: 0; border-radius: 14px; background: var(--dark); color: #FFFFFF; padding: 0 18px; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;}
+.cl-which{font-size: 13px; font-weight: 700; color: var(--text); background: var(--bg-quiet); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere;}
+.cl-modal-btns{display: flex; justify-content: flex-end; gap: 8px;}
+.cl-modal.is-phone{color: var(--text); padding: 10px 20px calc(24px + env(safe-area-inset-bottom)); gap: 14px;}
+.cl-modal.is-phone h2{color: var(--text);}
+.cl-modal.is-phone .cl-modal-btns{flex-direction: column-reverse; gap: 4px;}
+.cl-modal.is-phone .cl-dark{height: 50px; font-size: 16px;}
+.cl-modal.is-phone .btn-text{height: 46px; font-size: 16px;}
+.cl-modal.is-phone p{font-size: 15px;}
+.cl-handle{align-self: center; width: 38px; height: 5px; border-radius: 3px; background: #DADDD5; margin-bottom: 2px;}
+.cl-card{width: 440px; gap: 22px; padding: 40px 36px 28px;}
+.cl-h1{font-size: 22px !important; line-height: 1.25; overflow-wrap: anywhere;}
+.cl-client{font-size: 13px !important; overflow-wrap: anywhere;}
+.cl-acc{display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; background: var(--bg-quiet); border-radius: 16px; padding: 12px 14px; text-align: left;}
+.cl-mail{font-size: 14px; font-weight: 700; overflow-wrap: anywhere; line-height: 1.35;}
+.cl-list{display: flex; flex-direction: column; gap: 10px; width: 100%; text-align: left;}
+.cl-list-row{display: flex; gap: 10px; align-items: flex-start; font-size: 13px; font-weight: 600; color: var(--text-2); line-height: 1.5;}
+.cl-list-row svg{margin-top: 1px;}
+.cl-list-row b{color: var(--text); font-weight: 700;}
+.cl-list-row.ask{border-top: 1px solid var(--line); padding-top: 12px; color: var(--text); font-weight: 700;}
+.cl-small{font-size: 12px; font-weight: 600; color: var(--text-muted); line-height: 1.5; text-align: center;}
+.cl-back{height: 48px; border-radius: 14px; background: var(--chip); display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 800; color: var(--text); text-decoration: none;}
+.cl-login-note{font-size: 13px; font-weight: 700; color: var(--text-2);}
+.cl-spin{width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); border-top-color: #C5F25A; box-sizing: border-box;}
+.phone .cl-conn{align-items: flex-start;}
+@media (max-width: 767px){.cl-card{padding: 32px 22px 22px; border-radius: 26px;}.cl-card .btn-dark{height: 52px; font-size: 16px;}.cl-list-row, .cl-small{font-size: 14px;}.cl-small{font-size: 13px;}}
+.cl-spin{animation: cl-spin .8s linear infinite;}
+@keyframes cl-spin{to{transform: rotate(360deg);}}
+@media (prefers-reduced-motion: reduce){.cl-spin{animation-duration: 2.4s;}}

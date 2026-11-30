@@ -57,6 +57,18 @@ export function skillOf(d: { skills: Skill[]; projects: Project[] }, t: Pick<Tas
 const est = (t: Task) => t.estimate_min ?? 0;
 
 /**
+ * Блок «Сегодня» (спецификация, «Суммы часов»). Принимает набор «день» (`todayDayTasks`): выполненные сегодня
+ * считаются и после переноса в Журнал. Осталось — оценки невыполненных (с «Вечером»); запланировано — все задачи
+ * дня, включая выполненные; задачи N из M; полоса — доля выполненных часов.
+ */
+export function todaySums(list: Task[]) {
+  const planned = list.reduce((m, t) => m + est(t), 0);
+  const left = list.filter((t) => t.status === 'open').reduce((m, t) => m + est(t), 0);
+  const done = list.filter((t) => t.status === 'completed').length;
+  return { left, planned, done, total: list.length, pct: planned ? (planned - left) / planned : 0 };
+}
+
+/**
  * Проект и область: сегодня (включая просроченные), завтра, позже (после завтра и без даты), всего.
  * Выполненные, «Когда-нибудь» и задачи без оценки не считаются.
  */
@@ -76,4 +88,53 @@ export function daySum(tasks: Task[], day: string, today: string) {
     .filter((t) => isListed(t) && t.status === 'open' && !t.someday && t.when_date !== null
       && (day === today ? t.when_date <= today : t.when_date === day))
     .reduce((m, t) => m + est(t), 0);
+}
+
+// ───────────── Порядок задач в проекте (п. 3, 17_ТЗ) ─────────────
+
+type RuleLite = { task_id: string; next_date: string | null };
+
+export const PROJECT_GROUP_LABEL: Record<string, string> = {
+  today: 'Сегодня', evening: 'Вечером', none: 'Без даты', wait: 'Ожидание', someday: 'Когда-нибудь',
+};
+
+/**
+ * Группа задачи в проекте: 'today' | 'evening' | 'none' | 'date:YYYY-MM-DD' | 'wait' | 'someday'.
+ * Перетаскивание в проекте не выводит задачу из её группы (19_ТЗ).
+ */
+export function projectGroupOf(t: Task, next: Map<string, string | null>, openCopy: Set<string>, today: string): { rank: number; date: string; key: string } {
+  if (t.is_template) {
+    const nd = next.get(t.id) ?? null;
+    if (openCopy.has(t.id) || !nd) return { rank: 5, date: nd ?? '9999-12-31', key: 'wait' };
+    return { rank: 3, date: nd, key: 'date:' + nd };
+  }
+  if (t.someday) return { rank: 6, date: '', key: 'someday' };
+  if (!t.when_date) return { rank: 2, date: '', key: 'none' };
+  if (t.when_date <= today) return t.when_evening ? { rank: 1.5, date: '', key: 'evening' } : { rank: 1, date: '', key: 'today' };
+  return { rank: 3, date: t.when_date, key: 'date:' + t.when_date };
+}
+
+export function projectGroupMaps(all: Task[], rules: RuleLite[]) {
+  const next = new Map(rules.map((r) => [r.task_id, r.next_date]));
+  const openCopy = new Set(all.filter((c) => c.repeat_template_id && c.status === 'open' && !c.deleted_at && !c.logged_at).map((c) => c.repeat_template_id!));
+  return { next, openCopy };
+}
+
+/**
+ * Порядок задач в проекте (п. 3, 17_ТЗ), сверху вниз:
+ * 1) «Сегодня» (и просроченные) — сначала дневные, потом «Вечером»;
+ * 2) без даты;
+ * 3) будущее по дате, ближайшие выше, вместе с шаблонами повторов по дате следующей копии;
+ * 4) «Ожидание» — шаблоны, у которых открыта копия (или нет следующей даты), по дате следующей копии;
+ * 5) «Когда-нибудь» — в самом низу, как в Things (в ТЗ не названо — решение при сборке).
+ * Внутри группы и одной даты — ручной порядок (sort_order, перетаскивание — 19_ТЗ); при равенстве — по созданию.
+ */
+export function orderProjectTasks(list: Task[], all: Task[], rules: RuleLite[], today: string): Task[] {
+  const { next, openCopy } = projectGroupMaps(all, rules);
+  const g = new Map(list.map((t) => [t.id, projectGroupOf(t, next, openCopy, today)]));
+  return [...list].sort((a, b) => {
+    const A = g.get(a.id)!, B = g.get(b.id)!;
+    return A.rank - B.rank || (A.date < B.date ? -1 : A.date > B.date ? 1 : 0) || a.sort_order - b.sort_order
+      || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
+  });
 }

@@ -5,7 +5,10 @@ import { NavBridge } from './lib/navBridge';
 import { useAutoLog, useLogbook } from './lib/logbook';
 import { StoreProvider, useStore } from './lib/store';
 import { PREVIEW_SEED } from './lib/preview';
+import { IS_PREVIEW } from './lib/previewMode';
 import { Login } from './screens/Login';
+import { OAuthConsent } from './screens/claude/Consent';
+import { peekPendingConsent } from './lib/claude';
 import { Inbox } from './screens/Inbox';
 import { Today } from './screens/Today';
 import { ProjectScreen } from './screens/Project';
@@ -29,26 +32,33 @@ import { Icon, Ring } from './ui/icons';
 import { useIsPhone } from './ui/useIsPhone';
 
 // Локальный просмотр без входа: только в `npm run dev`, адрес …/melvl/?preview. Данные выдуманные, в базу ничего не пишется.
-const PREVIEW = import.meta.env.DEV && new URLSearchParams(window.location.search).has('preview');
+const PREVIEW = IS_PREVIEW;
 
 // Прямые ссылки на GitHub Pages: сборка кладёт 404.html = копия index.html, роутер разбирает путь сам.
 export default function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <NavBridge />
-      {PREVIEW ? (
-        <AccountProvider value={{ email: 'demo@example.com', name: 'Демо' }}>
-          <StoreProvider offline seed={PREVIEW_SEED}>
-            <EditingProvider><MomentsProvider><DndProvider><Shell /></DndProvider></MomentsProvider></EditingProvider>
-          </StoreProvider>
-        </AccountProvider>
-      ) : <Gate />}
+      <Routes>
+        {/* Экран доступа Claude (30_ТЗ, 3.1) — вне оболочки и без загрузки данных, как экран входа. */}
+        <Route path="/oauth/consent" element={<OAuthConsent />} />
+        <Route path="*" element={PREVIEW ? (
+          <AccountProvider value={{ email: 'demo@example.com', name: 'Демо' }}>
+            <StoreProvider offline seed={PREVIEW_SEED}>
+              <EditingProvider><MomentsProvider><DndProvider><Shell /></DndProvider></MomentsProvider></EditingProvider>
+            </StoreProvider>
+          </AccountProvider>
+        ) : <Gate />} />
+      </Routes>
     </BrowserRouter>
   );
 }
 
 function Gate() {
   const s = useSession();
+  // Вошли с экрана доступа, а Google вернул на корень (адреса нет в списке разрешённых) — обратно к запросу Claude.
+  const pending = s.status === 'in' ? peekPendingConsent() : null;
+  if (pending) return <Navigate to={`/oauth/consent?authorization_id=${encodeURIComponent(pending)}`} replace />;
   if (s.status === 'loading') return <div className="login-page" aria-busy="true" />;
   if (s.status === 'out') return <Login />;
   const u = s.session.user;

@@ -1,0 +1,31 @@
+// Выдуманные строки для локальной проверки функции (dev/smoke.ts). Никаких реальных данных.
+import { todayMoscow, addDays } from '../../_shared/melvl/dates.ts';
+
+const T = todayMoscow();
+const at = (d: string) => `${d}T09:00:00+03:00`;
+const row = (o: Record<string, unknown>) => ({
+  project_id: null, area_id: null, notes: '', when_date: null, when_evening: false, someday: false, estimate_min: null, skill_id: null,
+  deadline: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, today_order: 1, repeat_template_id: null,
+  repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null,
+  created_at: at(addDays(T, -10)), deleted_at: null, ...o,
+});
+
+export const MOCK_ROWS = {
+  areas: [{ id: 'a1', name: 'Хобби', sort_order: 1, deleted_at: null, daily_limit_min: 120 }],
+  projects: [
+    { id: 'p1', area_id: 'a1', name: 'Скворечник', notes: '', default_skill_id: 's1', is_quest: true, quest_estimate_min: 300, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: 60 },
+    { id: 'p2', area_id: null, name: 'Поездка на море', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: null },
+  ],
+  skills: [{ id: 's1', name: 'Столярка', branch: 'creator', icon: '', active: true, sort_order: 1, deleted_at: null }],
+  tasks: [
+    row({ id: 't1', title: 'Купить доски', project_id: 'p1', when_date: T, estimate_min: 30 }),
+    row({ id: 't2', title: 'Нарисовать ёжика на крыше', project_id: 'p1', when_date: addDays(T, -2), estimate_min: 45 }),
+    row({ id: 't3', title: 'Забронировать отель', project_id: 'p2', when_date: T, when_evening: true, estimate_min: 15 }),
+    row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
+    row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
+  ],
+  repeat_rules: [{ task_id: 'tpl', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true }],
+  settings: [{ log_mode: 'manual' }],
+};
+
+export const WRITES: string[] = [];
