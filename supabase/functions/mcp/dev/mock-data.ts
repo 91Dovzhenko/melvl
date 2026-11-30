@@ -3,7 +3,7 @@ import { todayMoscow, addDays } from '../../_shared/melvl/dates.ts';
 
 const T = todayMoscow();
 const at = (d: string) => `${d}T09:00:00+03:00`;
-const row = (o: Record<string, unknown>) => ({
+const row = (o: Record<string, unknown> & { id: string; title: string }) => ({
   project_id: null, area_id: null, notes: '', when_date: null, when_evening: false, someday: false, estimate_min: null, skill_id: null,
   deadline: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, today_order: 1, repeat_template_id: null,
   repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null,
@@ -23,6 +23,7 @@ export const MOCK_ROWS = {
     row({ id: 't3', title: 'Забронировать отель', project_id: 'p2', when_date: T, when_evening: true, estimate_min: 15 }),
     row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
+    row({ id: 't-rls', title: 'Чужая по RLS', sort_order: 9 }),
   ],
   repeat_rules: [{ task_id: 'tpl', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true }],
   settings: [{ log_mode: 'manual' }],

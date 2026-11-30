@@ -12,9 +12,11 @@ import { todayMoscow } from '../_shared/melvl/dates.ts';
 import { logbookReport } from '../_shared/melvl/logbook.ts';
 import { listRepeats, listTasks, overview, searchTasks } from '../_shared/melvl/read.ts';
 import type { Snapshot } from '../_shared/melvl/types.ts';
-import { loadSnapshot } from './load.ts';
+import { loadSnapshot, withReferencedDeleted } from './load.ts';
+import { applyBatch } from '../_shared/melvl/execute.ts';
+import { supabaseDb } from './db.ts';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const json = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 1) }] });
@@ -104,8 +106,75 @@ function buildServer(supabase: any) {
     annotations: READ_ONLY,
   }, () => run('melvl_list_repeats', (s, today) => json(listRepeats(s, today)), countOf('count')));
 
+  server.registerTool('melvl_apply', {
+    title: 'Изменить задачи (пакетом, после подтверждения)',
+    description: APPLY_DESCRIPTION,
+    inputSchema: z.object({
+      operations: z.array(z.looseObject({ op: z.string().describe('имя операции') })).min(1)
+        .describe('операции по порядку; поля каждой — в описании инструмента'),
+      dry_run: z.boolean().describe('true — только проверить и показать предпросмотр; false — записать (только после «да» пользователя)'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, async ({ operations, dry_run }) => {
+    const started = Date.now();
+    try {
+      const snap = await withReferencedDeleted(supabase, await loadSnapshot(supabase), operations);
+      const r = await applyBatch(snap, operations, dry_run, { now: new Date() }, supabaseDb(supabase));
+      if (r.kind === 'invalid') {
+        log('melvl_apply', started, { dry_run, ops: operations.length, result: 'invalid', errors: r.errors.length });
+        return { ...json({ ok: false, written: false, errors: r.errors, next: 'Ничего не записано. Исправь пакет и снова вызови с dry_run: true.' }), isError: true };
+      }
+      if (r.kind === 'preview') {
+        log('melvl_apply', started, { dry_run, ops: operations.length, result: 'preview', warnings: r.warnings.length });
+        return json({
+          ok: true, dry_run: true, written: false, preview: r.preview, warnings: r.warnings,
+          next: 'Покажи пользователю список preview (и warnings) как есть. Вызывай с dry_run: false с этим же пакетом только после его явного «да». Если он что-то поправит — снова dry_run: true.',
+        });
+      }
+      log('melvl_apply', started, { dry_run, ops: operations.length, result: r.status, writes: r.writes, ...(r.failed ? { failed_op: r.failed.op, error: r.failed.error } : {}) });
+      const body = {
+        ok: r.status === 'completed', written: r.writes > 0, done: r.done,
+        ...(r.failed ? { failed: r.failed, not_done: r.not_done } : {}),
+        warnings: r.warnings, refs: r.refs,
+        ...(r.failed ? { next: 'Запись остановилась на ошибке. Скажи пользователю, что выполнено, что нет, и спроси, что делать дальше. Не повторяй выполненное.' } : {}),
+      };
+      return r.failed ? { ...json(body), isError: true } : json(body);
+    } catch (e) {
+      log('melvl_apply', started, { dry_run, ok: false, error: e instanceof Error ? e.message : String(e) });
+      return fail('Не удалось прочитать данные ME:LVL — ничего не записано. Попробуйте ещё раз.');
+    }
+  });
+
   return server;
 }
+
+const APPLY_DESCRIPTION = `Все изменения в ME:LVL — одним пакетом операций.
+ПРАВИЛО: сначала всегда dry_run: true и показать пользователю список preview. Вызывать с dry_run: false только после явного согласия пользователя на предпросмотр этого же пакета. Если пользователь что-то поправил — снова dry_run: true.
+dry_run: false сначала проверяет весь пакет: при любой ошибке не пишет ничего. Иначе выполняет по порядку; если запись упадёт посередине — остановится и вернёт, что выполнено, а что нет.
+
+Ссылки: у create_task, create_project, make_project, create_area есть необязательное поле ref ("p1"); дальше в пакете вместо id можно писать этот ref. ref нельзя использовать до объявления.
+
+Общие поля задачи (create_task, update_task):
+- title — название; notes — заметка (в update_task заменяет целиком);
+- when: "today" | "evening" (сегодня вечером) | "tomorrow" | "YYYY-MM-DD" | "someday" | null (убрать срок);
+- estimate: "ч:мм" или минуты, 0–24:00; null — убрать;
+- skill: id навыка из melvl_overview | "project" (как у проекта) | "none" (без навыка);
+- место — одно из: project (id или ref) | area (id или ref) | inbox: true. inbox: true не снимает дату — во «Входящие» по-настоящему: inbox: true и when: null.
+
+Операции (поле op):
+- create_task {title, notes?, when?, estimate?, skill?, project?|area?|inbox?, ref?} — без места во «Входящие»; встаёт в конец списка в порядке операций.
+- update_task {task, …общие поля} — шаблон повтора так не меняется (для него set_repeat).
+- complete_task {task} — отметить выполненной (как в приложении, с режимом Журнала).
+- cancel_task {task} · reopen_task {task} — вернуть выполненную или отменённую в работу · delete_task {task} — удалить (мягко).
+- move_to_logbook {} — перенести всё выполненное в Журнал.
+- make_project {task, name?, notes?, area?, default_skill?, is_quest?, quest_estimate?, daily_limit?, ref?} — «Сделать проектом»: проект с названием и заметкой задачи в её области, задача удаляется.
+- create_project {name, area?, notes?, default_skill? (id|null), is_quest?, quest_estimate? ("ч:мм"), daily_limit? ("ч:мм" 0:01–24:00 | null), ref?}.
+- update_project {project, …поля create_project, area: id|null — перенос}. Завершать проекты нельзя.
+- create_area {name, daily_limit?, ref?} · update_area {area, name?, daily_limit?}.
+- set_repeat {task (id|ref), kind: "after_completion"|"daily"|"weekly"|"monthly", every? (1–99), unit? ("day"|"week"|"month", только after_completion), weekdays? ([1–7], 1 = пн, только weekly), month_day? (1–31, только monthly), start? ("today"|"tomorrow"|дата), end? (дата|null), habit? (true — «Это привычка»)}.
+- stop_repeat {task}.
+
+Ответ dry_run: true — preview (нумерованный список по-русски, по строке на операцию) и warnings (перебор дневного лимита, задачи длиннее 0:30). Ничего не записывается.`;
 
 Deno.serve(pipeline(
   [withOAuthProtectedResource(), withSupabase({ auth: 'user' })],

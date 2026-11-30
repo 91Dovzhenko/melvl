@@ -19,7 +19,8 @@ async function all<T>(build: () => any, label: string): Promise<T[]> {
 }
 
 export class LoadError extends Error {
-  constructor(public table: string, detail: string) { super(`Не удалось прочитать ${table}: ${detail}`); }
+  table: string;
+  constructor(table: string, detail: string) { super(`Не удалось прочитать ${table}: ${detail}`); this.table = table; }
 }
 
 /**
@@ -40,4 +41,32 @@ export async function loadSnapshot(sb: Client): Promise<Snapshot> {
     areas, projects, tasks, skills, rules,
     log_mode: (settings.data?.log_mode ?? 'manual') as Snapshot['log_mode'],
   } as Snapshot;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FIELDS: Record<string, 'tasks' | 'projects' | 'areas'> = { task: 'tasks', project: 'projects', area: 'areas' };
+
+/**
+ * Удалённые строки, на которые ссылается пакет по id, — чтобы проверка сказала «удалена», а не «не найдена».
+ * Берём только строки похожие на uuid (иначе Postgres ответит ошибкой приведения типа).
+ */
+export async function withReferencedDeleted(sb: Client, snap: Snapshot, operations: unknown): Promise<Snapshot> {
+  if (!Array.isArray(operations)) return snap;
+  const want: Record<'tasks' | 'projects' | 'areas', Set<string>> = { tasks: new Set(), projects: new Set(), areas: new Set() };
+  const known = new Set([...snap.tasks, ...snap.projects, ...snap.areas].map((r) => r.id));
+  for (const o of operations) {
+    if (!o || typeof o !== 'object') continue;
+    for (const [field, table] of Object.entries(FIELDS)) {
+      const v = (o as Record<string, unknown>)[field];
+      if (typeof v === 'string' && UUID.test(v) && !known.has(v)) want[table].add(v);
+    }
+  }
+  const out = { ...snap, tasks: [...snap.tasks], projects: [...snap.projects], areas: [...snap.areas] };
+  for (const table of ['tasks', 'projects', 'areas'] as const) {
+    if (!want[table].size) continue;
+    const { data, error } = await sb.from(table).select('*').in('id', [...want[table]]).not('deleted_at', 'is', null);
+    if (error) throw new LoadError(table, error.message);
+    (out[table] as unknown[]).push(...(data ?? []));
+  }
+  return out;
 }

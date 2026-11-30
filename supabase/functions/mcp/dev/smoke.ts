@@ -22,11 +22,24 @@ async function token(claims: Record<string, unknown>, kid = 'test-key') {
 
 // ── Заглушка PostgREST ──
 const seen: string[] = [];
-const mock = Deno.serve({ port: MOCK_PORT, hostname: '127.0.0.1', onListen() {} }, (req) => {
+const mock = Deno.serve({ port: MOCK_PORT, hostname: '127.0.0.1', onListen() {} }, async (req) => {
   const url = new URL(req.url);
   const table = url.pathname.replace('/rest/v1/', '');
   seen.push(`${req.method} ${table} auth=${req.headers.get('authorization') ? 'bearer' : 'none'} apikey=${req.headers.get('apikey') ?? '-'}`);
-  if (req.method !== 'GET') { WRITES.push(`${req.method} ${table}`); return new Response('[]', { status: 201 }); }
+  if (req.method === 'POST' && table.startsWith('rpc/')) { WRITES.push(`rpc ${table.slice(4)}`); return new Response(null, { status: 204 }); }
+  if (req.method === 'POST') {
+    const body = await req.json();
+    const rows = Array.isArray(body) ? body : [body];
+    WRITES.push(`insert ${table} ${rows.map((r: { id: string }) => r.id).join(',')}`);
+    return Response.json(rows.map((r: { id: string }) => ({ id: r.id })), { status: 201 });
+  }
+  if (req.method === 'PATCH') {
+    const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
+    const body = await req.json();
+    WRITES.push(`update ${table} ${id || 'copies'} ${Object.keys(body).join(',')}`);
+    // 't-rls' — как будто RLS не пустил: 0 строк.
+    return Response.json(id && id !== 't-rls' ? [{ id }] : []);
+  }
   const rows = (MOCK_ROWS as Record<string, unknown[]>)[table] ?? [];
   if ((req.headers.get('accept') ?? '').includes('vnd.pgrst.object')) return Response.json(rows[0] ?? null);
   const [a, b] = (req.headers.get('range') ?? '0-999').split('-').map(Number);
@@ -93,8 +106,11 @@ try {
   check('инструкция сервера на месте', /dry_run: true/.test(init.body?.result?.instructions ?? ''), JSON.stringify(init.body).slice(0, 300));
   const list = await rpc(tok, 'tools/list');
   const names = (list.body?.result?.tools ?? []).map((t: { name: string }) => t.name).sort();
-  check('пять инструментов чтения', JSON.stringify(names) === JSON.stringify(['melvl_list_repeats', 'melvl_list_tasks', 'melvl_logbook', 'melvl_overview', 'melvl_search_tasks']), JSON.stringify(names));
-  check('все помечены «только чтение»', (list.body?.result?.tools ?? []).every((t: any) => t.annotations?.readOnlyHint === true));
+  check('шесть инструментов: пять чтения + melvl_apply', JSON.stringify(names) === JSON.stringify(['melvl_apply', 'melvl_list_repeats', 'melvl_list_tasks', 'melvl_logbook', 'melvl_overview', 'melvl_search_tasks']), JSON.stringify(names));
+  check('чтение помечено «только чтение», melvl_apply — нет', (list.body?.result?.tools ?? []).every((t: any) => (t.name === 'melvl_apply') !== (t.annotations?.readOnlyHint === true)));
+  const applyTool = (list.body?.result?.tools ?? []).find((t: any) => t.name === 'melvl_apply');
+  check('в описании melvl_apply — правило dry_run прямым текстом', /только после явного согласия пользователя на предпросмотр этого же пакета/.test(applyTool?.description ?? ''));
+  check('dry_run обязателен в схеме', (applyTool?.inputSchema?.required ?? []).includes('dry_run'), JSON.stringify(applyTool?.inputSchema?.required));
 
   const call = async (name: string, args: unknown = {}) => {
     const r = await rpc(tok, 'tools/call', { name, arguments: args });
@@ -120,13 +136,38 @@ try {
   const v = await call('melvl_list_tasks', { view: 'plans', from: '31.12' });
   check('неверный формат даты → ошибка валидации', v.isError || !!v.raw?.error, JSON.stringify(v.raw).slice(0, 300));
 
-  // 5. Запросы к базе — с токеном пользователя и publishable-ключом, ни одной записи.
-  check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));
+  // 4б. Запись: dry_run: true — ничего не пишется (обязательный тест), dry_run: false — по порядку.
   check('чтение ничего не пишет в базу', WRITES.length === 0, WRITES.join('; '));
+  const pack = [
+    { op: 'make_project', task: 't1', name: 'Скворечник 2.0', ref: 'p' },
+    { op: 'create_task', title: 'Купить гвозди', project: 'p', when: 'tomorrow', estimate: '0:30' },
+    { op: 'set_repeat', task: 't3', kind: 'daily', habit: true },
+    { op: 'complete_task', task: 't2' },
+  ];
+  const dry = await call('melvl_apply', { operations: pack, dry_run: true });
+  check('dry_run: true → предпросмотр 4 строки', !dry.isError && dry.data?.preview?.length === 4 && dry.data?.written === false, JSON.stringify(dry.raw).slice(0, 400));
+  check('dry_run: true → в базу НЕ записано ничего', WRITES.length === 0, WRITES.join('; '));
+  const noFlag = await call('melvl_apply', { operations: pack });
+  check('без dry_run → ошибка схемы, ничего не записано', (noFlag.isError || !!noFlag.raw?.error) && WRITES.length === 0, JSON.stringify(noFlag.raw).slice(0, 300));
+  const badPack = [...pack, { op: 'create_task', title: 'В никуда', project: '00000000-0000-0000-0000-000000000000' }];
+  const inv = await call('melvl_apply', { operations: badPack, dry_run: false });
+  check('ошибочный пакет при dry_run: false → ошибка с номером, ничего не записано (критерий 15)', inv.isError && inv.data?.errors?.[0]?.op === 5 && WRITES.length === 0, JSON.stringify(inv.raw).slice(0, 400));
+  const real = await call('melvl_apply', { operations: pack, dry_run: false });
+  check('dry_run: false → всё выполнено', !real.isError && real.data?.ok === true && real.data?.done?.length === 4, JSON.stringify(real.raw).slice(0, 400));
+  const kinds = WRITES.map((w) => w.split(' ').slice(0, 2).join(' '));
+  check('записи по порядку: проект, удаление задачи, задача, RPC повтора, отметка копий, отметка выполнения',
+    JSON.stringify(kinds) === JSON.stringify(['insert projects', 'update tasks', 'insert tasks', 'rpc set_repeat', 'update tasks', 'update tasks']), WRITES.join('; '));
+  WRITES.length = 0;
+  const rls = await call('melvl_apply', { operations: [{ op: 'update_task', task: 't4', title: 'Х' }, { op: 'update_task', task: 't-rls', title: 'Y' }, { op: 'delete_task', task: 't4' }], dry_run: false });
+  check('запись упала на середине → стоп: выполнено 1, упала №2, не выполнено 1', rls.isError && rls.data?.done?.length === 1 && rls.data?.failed?.op === 2 && rls.data?.not_done?.length === 1, JSON.stringify(rls.raw).slice(0, 400));
+  WRITES.length = 0;
+
+  // 5. Запросы к базе — с токеном пользователя и publishable-ключом.
+  check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));
   // 6. В логах функции нет содержимого задач.
   await new Promise((r) => setTimeout(r, 200));
   const all = logs.join('');
-  const leaked = (MOCK_ROWS.tasks as { title: string }[]).filter((t) => all.includes(t.title)).map((t) => t.title);
+  const leaked = (MOCK_ROWS.tasks as unknown as { title: string }[]).filter((t) => all.includes(t.title)).map((t) => t.title);
   check('логи без названий задач', leaked.length === 0, leaked.join(', '));
   check('в логах есть строки вызовов', /"tool":"melvl_overview"/.test(all), all.slice(0, 300));
 } finally {
