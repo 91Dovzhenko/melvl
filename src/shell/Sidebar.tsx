@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Icon, Ring, type IconName } from '../ui/icons';
+import { FadeIcon, Icon, Ring, type IconName } from '../ui/icons';
 import { useStore, useToday } from '../lib/store';
 import { counts, projectProgress, sortedAreas } from '../lib/views';
 import type { Area, Project, Task } from '../lib/types';
@@ -202,7 +202,7 @@ function ProjectGroup({ area, projects, navCls }: { area: Area | null; projects:
         <NavLink to={`/area/${area.id}`} title={area.name} draggable={false} data-dnd-head data-drop-nav={'area:' + area.id}
           onPointerDown={startArea}
           className={({ isActive }) => 'nav-item area' + (isActive ? ' active' : '') + (headTarget ? ' drop-target' : navCls('area:' + area.id))}>
-          <Icon name="area" size={16} color={areaOver ? OVER_COLOR : '#5F635C'} />
+          <FadeIcon name="area" size={16} color={areaOver ? OVER_COLOR : '#5F635C'} />
           <span className="label">{area.name || 'Новая область'}</span>
         </NavLink>
       )}

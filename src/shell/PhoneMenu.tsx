@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Icon, Ring } from '../ui/icons';
+import { FadeIcon, Icon, Ring } from '../ui/icons';
 import { useStore, useToday } from '../lib/store';
 import { counts, projectProgress, sortedAreas } from '../lib/views';
 import type { Project } from '../lib/types';
@@ -63,7 +63,7 @@ export function PhoneMenu() {
           <div className="phone-card" key={a.id}>
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <Link to={`/area/${a.id}`} className="phone-row area" style={{ flex: 1 }}>
-                <Icon name="area" size={22} color={areaLoad(store, a.id, today, addDays(today, 1)).overToday ? OVER_COLOR : '#5F635C'} />
+                <FadeIcon name="area" size={22} color={areaLoad(store, a.id, today, addDays(today, 1)).overToday ? OVER_COLOR : '#5F635C'} />
                 <span className="label">{a.name || 'Новая область'}</span>
               </Link>
               <button type="button" className="icon-btn44" aria-expanded={open} aria-label={open ? 'Свернуть' : 'Развернуть'}

@@ -139,6 +139,21 @@
 .sheet-scrim.mo-sheet-in > .sheet { animation: mo-sheet-up var(--dur-sheet) var(--ease-drawer); }
 .mo-ghost { pointer-events: none !important; }
 
+/* ───────── 7. Цифры (numbers.tsx — Num) ─────────
+   Только на время смены: изменившийся знак — старый уезжает вверх (−55 %, 256 мс), новый приходит снизу (55 % → 0, 320 мс),
+   оба с прозрачностью и размытием 2 px; новый знак слева раскрывает место (max-width 0 → 1em), ушедший — схлопывает. */
+.mo-dg { display: inline-flex; white-space: pre; font-variant-numeric: tabular-nums; }
+.mo-ds { position: relative; display: inline-block; }
+.mo-ds-o { position: absolute; left: 0; right: 0; top: 0; text-align: center; pointer-events: none; animation: mo-d-out calc(var(--dur-num) * 0.8) var(--ease-out) both; }
+.mo-ds-n { display: inline-block; animation: mo-d-in var(--dur-num) var(--ease-out) both; }
+.mo-ds-keep { visibility: hidden; }
+.mo-ds-grow { overflow: hidden; animation: mo-d-grow var(--dur-num) var(--ease-out) both; }
+.mo-ds-gone { overflow: hidden; animation: mo-d-gone var(--dur-num) var(--ease-out) both; }
+@keyframes mo-d-in { from { transform: translateY(55%); opacity: 0; filter: blur(2px); } to { transform: none; opacity: 1; filter: none; } }
+@keyframes mo-d-out { from { transform: none; opacity: 1; filter: none; } to { transform: translateY(-55%); opacity: 0; filter: blur(2px); } }
+@keyframes mo-d-grow { from { max-width: 0; } to { max-width: 1em; } }
+@keyframes mo-d-gone { from { max-width: 1em; } to { max-width: 0; } }
+
 /* ───────── Существующие анимации — на токены (раздел 24, «Существующие анимации») ───────── */
 /* Нижние листы iPhone: translateY(100%) → 0, 380 --ease-drawer; затемнение 380 ease. */
 .wsheet-scrim { animation: mo-fade var(--dur-sheet) var(--ease-color); }
@@ -159,6 +174,9 @@
 
 /* ───────── «Уменьшить движение»: остаются проявление и цвет; без перемещений, масштаба, рисования ───────── */
 @media (prefers-reduced-motion: reduce) {
+  .mo-ds-n { animation-name: mo-fade; }
+  .mo-ds-o { animation-name: mo-fade; animation-direction: reverse; }
+  .mo-ds-grow, .mo-ds-gone { animation-duration: 1ms; }
   .sheet-scrim.mo-sheet-in > .sheet { animation-name: mo-fade; }
   .mo-seg-plate { transition: none; }
   /* 1: нажима нет; галочка не рисуется, а проявляется за 150 мс. */

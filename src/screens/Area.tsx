@@ -6,6 +6,7 @@ import { areaLoad, areaProjects, isOver, OVER_COLOR } from '../lib/limits';
 import { EstimatePicker } from '../tasks/pickers';
 import { addDays, fmtMin } from '../lib/dates';
 import { PlanSumBlock } from '../ui/Sums';
+import { Num, useOverFlare } from '../lib/motion/numbers';
 import { useNewTaskContext } from '../tasks/editing';
 import { Icon, Ring } from '../ui/icons';
 import { EditableTitle, MoreMenu } from './parts';
@@ -69,7 +70,7 @@ export function AreaScreen() {
           ]} />
         </div>
         <div style={phone ? { flexBasis: '100%' } : { flexShrink: 0 }}>
-          <PlanSumBlock {...sums} limit={a.daily_limit_min ?? null} overToday={load.overToday} overTomorrow={load.overTomorrow} />
+          <PlanSumBlock {...sums} limit={a.daily_limit_min ?? null} overToday={load.overToday} overTomorrow={load.overTomorrow} flareId={'area:' + a.id} />
         </div>
       </header>
 
@@ -112,9 +113,9 @@ export function AreaScreen() {
                 {!phone && <span className="count-chip" title="Открытых задач">{open}</span>}
                 {!phone && p.notes.trim() && <Icon name="note" size={13} color="#8E9289" width={1.9} />}
               </span>
-              <DayCell width={col} min={s.today} limit={lim} />
-              <DayCell width={col} min={s.tomorrow} limit={lim} />
-              <span style={{ width: col, textAlign: 'right', fontSize: 14, fontWeight: 800 }}>{fmtMin(s.total)}</span>
+              <DayCell width={col} min={s.today} limit={lim} flareId={'project:' + p.id} />
+              <DayCell width={col} min={s.tomorrow} limit={lim} flareId={'project:' + p.id} />
+              <span style={{ width: col, textAlign: 'right', fontSize: 14, fontWeight: 800 }}><Num value={fmtMin(s.total)} /></span>
             </Link>
           );
         })}
@@ -130,13 +131,14 @@ export function AreaScreen() {
 }
 
 /** Ячейка «сегодня» / «завтра» в списке проектов: пусто — «—»; перебор лимита проекта — цвет `--over`. */
-function DayCell({ width, min, limit }: { width: number; min: number; limit: number | null | undefined }) {
+function DayCell({ width, min, limit, flareId }: { width: number; min: number; limit: number | null | undefined; flareId: string }) {
   const over = isOver(min, limit);
+  const ref = useOverFlare<HTMLSpanElement>(flareId, over, useToday());
   return (
     <span style={{ width, flexShrink: 0, display: 'flex', justifyContent: 'flex-end' }}>
-      <span className={over ? 'over-num' : undefined} title={over ? `Больше лимита в день (${fmtMin(limit!)})` : undefined}
+      <span ref={ref} className={over ? 'over-num' : undefined} title={over ? `Больше лимита в день (${fmtMin(limit!)})` : undefined}
         style={{ fontSize: 14, fontWeight: min ? 800 : 600, color: min ? '#15171A' : '#8E9289' }}>
-        {min ? fmtMin(min) : '—'}
+        <Num value={min ? fmtMin(min) : '—'} />
       </span>
     </span>
   );

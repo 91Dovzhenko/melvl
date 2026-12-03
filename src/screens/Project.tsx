@@ -101,7 +101,7 @@ export function ProjectScreen() {
         </div>
         {/* На узкой ширине блок часов уходит под заголовок отдельной строкой (спецификация, «Длинные названия»). */}
         <div style={phone ? { flexBasis: '100%' } : { flexShrink: 0 }}>
-          <PlanSumBlock {...planSums(all, today, tomorrow)} limit={lim} overToday={load.overToday} overTomorrow={load.overTomorrow} />
+          <PlanSumBlock {...planSums(all, today, tomorrow)} limit={lim} overToday={load.overToday} overTomorrow={load.overTomorrow} flareId={'project:' + p.id} />
         </div>
       </header>
 

@@ -128,7 +128,8 @@ function run(s: Snap) {
   for (const key of moved) {
     const el = live.get(key);
     const row = el?.querySelector<HTMLElement>('.row');
-    if (!row) continue;
+    // Выделенная строка уже этого цвета — переезда и выделения достаточно, подсветку не играем.
+    if (!row || row.classList.contains('selected')) continue;
     for (const a of row.getAnimations()) if (a.id === FLIP_ID) a.cancel();
     const hold = reduced ? 0 : DUR.move;
     row.animate([{ backgroundColor: '#F5FBE6', offset: 0 }, { backgroundColor: '#F5FBE6', offset: hold / (hold + DUR.move) }, { backgroundColor: getComputedStyle(row).backgroundColor }],

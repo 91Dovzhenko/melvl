@@ -1,6 +1,8 @@
+import { useRef } from 'react';
 // Иконки — с листа «Спецификация для Claude Code»: сетка 24, контур 1,8, скруглённые концы, без заливок.
 import type { CSSProperties } from 'react';
 import { OVER_COLOR, OVER_TRACK } from '../lib/limits';
+import { useColorFade, useRingMotion } from '../lib/motion/numbers';
 
 export const ICONS = {
   inbox: 'M4 13h4.5l1.5 2.5h4l1.5-2.5H20 M4 13l2.2-7.2A2 2 0 0 1 8.1 4.4h7.8a2 2 0 0 1 1.9 1.4L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z',
@@ -85,15 +87,32 @@ export function Ring({ progress, size = 16, done = false, over = false }: { prog
       </svg>
     );
   }
+  return <RingArc progress={progress} size={size} vb={vb} r={r} w={w} c={c} over={over} />;
+}
+
+/** Пункт 7: дуга дотягивается, цвет при переборе меняется плавно — только от моего действия (motion/numbers). */
+function RingArc({ progress, size, vb, r, w, c, over }: { progress: number; size: number; vb: number; r: number; w: number; c: number; over: boolean }) {
   const len = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(1, progress));
+  const { arc, track } = useRingMotion(p, len, over);
   return (
     <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} aria-hidden="true" style={{ flexShrink: 0 }}>
-      <circle cx={c} cy={c} r={r} fill="none" stroke="#E3E5DF" strokeWidth={w} style={over ? { stroke: OVER_TRACK } : undefined} />
-      {p > 0 && (
-        <circle cx={c} cy={c} r={r} fill="none" stroke="#3D6A00" strokeWidth={w} style={over ? { stroke: OVER_COLOR } : undefined}
-          transform={`rotate(-90 ${c} ${c})`} strokeDasharray={`${(p * len).toFixed(2)} ${len.toFixed(2)}`} />
-      )}
+      <circle ref={track} cx={c} cy={c} r={r} fill="none" stroke="#E3E5DF" strokeWidth={w} style={over ? { stroke: OVER_TRACK } : undefined} />
+      {/* Дуга есть и при нуле (длина 0 — не видна): от нуля ей есть откуда дотянуться. */}
+      <circle ref={arc} cx={c} cy={c} r={r} fill="none" stroke="#3D6A00" strokeWidth={w} style={over ? { stroke: OVER_COLOR } : undefined}
+        transform={`rotate(-90 ${c} ${c})`} strokeDasharray={`${(p * len).toFixed(2)} ${len.toFixed(2)}`} />
+    </svg>
+  );
+}
+
+/** Иконка, цвет которой меняется плавно от моего действия (иконка области в меню при переборе, 300 ease). */
+export function FadeIcon({ name, size = 18, color = '#15171A', width = 1.8 }: { name: IconName; size?: number; color?: string; width?: number }) {
+  const path = useRef<SVGPathElement>(null);
+  useColorFade(path, color, 300);
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path ref={path} d={ICONS[name]} stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round"
+        style={color.startsWith('var(') ? { stroke: color } : undefined} />
     </svg>
   );
 }
