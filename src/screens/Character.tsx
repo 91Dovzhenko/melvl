@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
 import { badgeOn, characterStats, questCards, type CharacterStats, type QuestCard, type SkillStat } from '../lib/growth/growth';
+import { BEZIER, LEGACY, bezier, reducedMotion } from '../lib/motion';
 import { treeLayout, treeSig, type TreeBranchInput, type TreeGeom, type TreeNodePos } from '../lib/growth/treeLayout';
 import { branchName, daysText, fmtH } from '../lib/growth/format';
 import { fmtNum, leftText, nextStepLeft, sortedMeasurements, sortedSteps } from '../lib/growth/goals';
@@ -98,7 +99,8 @@ function treeInput(skills: Skill[], stats: CharacterStats): TreeBranchInput[] {
   })).filter((b) => b.skills.length > 0);
 }
 
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+// Переезд узлов: 600 мс, кривая --ease-in-out (раздел 24, «Существующие анимации»).
+const ease = bezier(...BEZIER.inOut);
 const mixNodes = (a: Record<string, TreeNodePos>, b: Record<string, TreeNodePos>, t: number) => {
   const out: Record<string, TreeNodePos> = {};
   for (const [id, n] of Object.entries(b)) {
@@ -131,12 +133,12 @@ function useFrozenLayout(input: TreeBranchInput[]): TreeGeom {
     if (saved) for (const [id, [x, y]] of Object.entries(saved.nodes)) if (prevNodes[id]) prevNodes[id] = { ...prevNodes[id], x, y };
     store.patchSettings({ tree_layout: { sig: target.sig, w: target.w, h: target.h,
       nodes: Object.fromEntries(Object.entries(target.nodes).map(([id, n]) => [id, [Math.round(n.x), Math.round(n.y)]])) } });
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion();
     if (reduce || !Object.keys(prevNodes).length) { setShown(target); from.current = target; return; }
     const start = performance.now();
     let raf = 0;
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 600);
+      const t = Math.min(1, (now - start) / LEGACY.tree);
       setShown({ ...target, nodes: mixNodes(prevNodes, target.nodes, ease(t)) });
       if (t < 1) raf = requestAnimationFrame(tick); else from.current = target;
     };

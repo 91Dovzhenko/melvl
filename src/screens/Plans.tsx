@@ -8,6 +8,9 @@ import { useDnd } from '../tasks/dnd';
 import { Icon } from '../ui/icons';
 import { useIsPhone } from '../ui/useIsPhone';
 import { BadgeHeader } from './parts';
+import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+
+const dayKey = (d: { key: string }) => d.key;
 
 const WEEKDAY = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
 const MONTH = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -29,6 +32,8 @@ export function Plans() {
     .filter((t) => isListed(t) && !t.someday && t.when_date !== null && t.when_date > today)
     .sort((a, b) => (a.when_date! < b.when_date! ? -1 : a.when_date! > b.when_date! ? 1 : a.sort_order - b.sort_order));
   const days = [...new Set(tasks.map((t) => t.when_date!))];
+  // Пункт 2: последняя задача дня уводит день целиком (с заголовком); новый день раскрывается.
+  const dayEntries = usePresence(days.map((d) => ({ key: d, list: tasks.filter((t) => t.when_date === d) })), dayKey);
 
   // Новая задача в Планах — на завтра; под выделенной — на её день (и в её проект).
   useNewTaskContext({ defaults: { when_date: tomorrow }, list: tasks, inheritFromSelected: ['when_date', 'project_id', 'area_id'] });
@@ -46,15 +51,15 @@ export function Plans() {
           </div>
         </>
       )}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
-        {days.map((d, i) => {
+      <div className="mo-gaps" style={{ display: 'flex', flexDirection: 'column', gap: 28, '--mo-gap': '28px' } as React.CSSProperties}>
+        {dayEntries.map(({ key: d, item: { list }, exiting, entering }, i) => {
           const dt = parseISO(d);
-          const list = tasks.filter((t) => t.when_date === d);
           const sum = list.reduce((m, t) => m + (t.estimate_min ?? 0), 0);
           const name = d === tomorrow ? 'Завтра' : WEEKDAY[dt.getDay()];
           const far = dt.getMonth() !== parseISO(today).getMonth();
           return (
-            <section key={d} className={targetDay === d ? 'drop-day' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <PresenceItem key={d} exiting={exiting} entering={entering}>
+            <section className={targetDay === d ? 'drop-day' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="day-head">
                 <span className="day-num">{dt.getDate()}</span>
                 <span className="day-name">{name}{far ? `, ${MONTH[dt.getMonth()]}` : ''}</span>
@@ -67,6 +72,7 @@ export function Plans() {
               </div>
               <TaskList tasks={list} mode={{ showProject: true }} draftHere={i === 0} drag={drops.plans(d)} />
             </section>
+            </PresenceItem>
           );
         })}
       </div>

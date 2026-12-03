@@ -1,0 +1,112 @@
+/* Движение (34_ТЗ; холст — страница «Анимации» и «Спецификация», раздел 24). Те же числа — в tokens.ts (тест сверяет).
+   Правила: transform и opacity; высота — только у строк и карточки. Переходы — для всего, что можно прервать.
+   «Уменьшить движение» — один блок в конце файла. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-color: ease;
+  --ease-spring: linear(0.0, 0.0169, 0.0612, 0.1246, 0.2003, 0.2827, 0.3675, 0.4514, 0.5319, 0.6072, 0.6763, 0.7384, 0.7933, 0.8411, 0.8821, 0.9165, 0.945, 0.968, 0.9864, 1.0005, 1.0111, 1.0187, 1.0237, 1.0268, 1.0282, 1.0283, 1.0275, 1.026, 1.0241, 1.0218, 1.0194, 1.017, 1.0147, 1.0125, 1.0104, 1.0085, 1.0068, 1.0053, 1.004, 1.003, 1.002);
+
+  --dur-press: 140ms;
+  --dur-draw: 240ms;
+  --dur-color: 180ms;
+  --dur-pop: 180ms;
+  --dur-pop-out: 120ms;
+  --dur-row: 240ms;
+  --dur-row-out: 200ms;
+  --dur-move: 320ms;
+  --dur-tab: 240ms;
+  --dur-fade: 180ms;
+  --dur-card: 260ms;
+  --dur-card-out: 200ms;
+  --dur-num: 320ms;
+  --dur-bar: 450ms;
+  --dur-glow: 700ms;
+  --dur-count: 800ms;
+  --dur-spring: 620ms;
+  --dur-modal: 240ms;
+  --dur-modal-out: 160ms;
+  --dur-sheet: 380ms;
+  --dur-sheet-out: 240ms;
+  --dur-toast: 360ms;
+  --dur-toast-out: 220ms;
+}
+
+/* ───────── 1. Отметка задачи ─────────
+   Переходы включаются только на моё нажатие (.mo-live на ~0,5 с) — изменение по Realtime и загрузка встают сразу.
+   Квадрат: фон и рамка → лайм 140 ease; нажим scale .86 за 80 мс и возврат 140 --ease-out.
+   Галочка: dashoffset → 0 за 240 --ease-out, +50 мс; стирается 120 без задержки.
+   Строка: opacity → .42 за 180 ease, +80 мс; обратно 140. */
+.cb .ck { display: block; overflow: visible; }
+.cb .ck path { stroke-dasharray: 11; stroke-dashoffset: 11; }
+.cb.done .ck path { stroke-dashoffset: 0; }
+.cb.mo-live {
+  transition: background-color var(--dur-press) var(--ease-color), border-color var(--dur-press) var(--ease-color),
+    transform var(--dur-press) var(--ease-out);
+}
+.cb.mo-live .ck path { transition: stroke-dashoffset 120ms var(--ease-out); }
+.cb.mo-live.done .ck path { transition: stroke-dashoffset var(--dur-draw) var(--ease-out) 50ms; }
+.cb.mo-live.mo-press { transform: scale(0.86); transition-duration: 80ms; }
+.mo-live-line { transition: opacity 140ms var(--ease-color); }
+.mo-live-line.mo-dim { transition: opacity var(--dur-color) var(--ease-color) 80ms; }
+
+/* ───────── 2. Строка уходит / появляется ─────────
+   Обёртка строки или группы: высота grid-template-rows 1fr ↔ 0fr, прозрачность.
+   Уход в два шага: гаснет 120 ease, щель закрывается 200 --ease-out со сдвигом 40.
+   Появление: высота 240 --ease-out, прозрачность 200 ease +70. */
+.mo-item {
+  display: grid; grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows var(--dur-row) var(--ease-out), opacity 200ms var(--ease-color) 70ms;
+}
+.mo-item > .mo-in { min-height: 0; min-width: 0; }
+.mo-item.mo-out {
+  grid-template-rows: 0fr; opacity: 0; pointer-events: none;
+  transition: grid-template-rows var(--dur-row-out) var(--ease-out) 40ms, opacity 120ms var(--ease-color);
+}
+.mo-item.mo-pre { grid-template-rows: 0fr; opacity: 0; transition: none; }
+/* Обрезка — только пока строка движется: в покое не мешает FLIP перетаскивания и выпадающим чипам.
+   Поля по бокам: у строк margin 0 -8px (выделение), у карточки -16px и тень — не срезаем (сдвиг margin+padding, вид тот же). */
+.mo-item.mo-out > .mo-in, .mo-item.mo-moving > .mo-in, .mo-item.mo-pre > .mo-in { overflow: hidden; margin-inline: -24px; padding-inline: 24px; }
+
+/* Группа целиком (последняя строка уводит заголовок): у контейнера групп есть gap — щель закрывается вместе с группой. */
+.mo-gaps > .mo-item { transition: grid-template-rows var(--dur-row) var(--ease-out), opacity 200ms var(--ease-color) 70ms, margin var(--dur-row) var(--ease-out); }
+.mo-gaps > .mo-item.mo-out { margin-bottom: calc(-1 * var(--mo-gap, 0px)); transition: grid-template-rows var(--dur-row-out) var(--ease-out) 40ms, opacity 120ms var(--ease-color), margin var(--dur-row-out) var(--ease-out) 40ms; }
+.mo-gaps > .mo-item.mo-pre { margin-bottom: calc(-1 * var(--mo-gap, 0px)); }
+.mo-gaps > .mo-item.mo-out:last-child, .mo-gaps > .mo-item.mo-pre:last-child { margin-bottom: 0; margin-top: calc(-1 * var(--mo-gap, 0px)); }
+.mo-gaps > .mo-item.mo-out:only-child, .mo-gaps > .mo-item.mo-pre:only-child { margin-top: 0; }
+
+/* ───────── Существующие анимации — на токены (раздел 24, «Существующие анимации») ───────── */
+/* Нижние листы iPhone: translateY(100%) → 0, 380 --ease-drawer; затемнение 380 ease. */
+.wsheet-scrim { animation: mo-fade var(--dur-sheet) var(--ease-color); }
+.wsheet { animation: mo-sheet-up var(--dur-sheet) var(--ease-drawer); }
+@keyframes mo-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes mo-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Плашки моментов: 300 --ease-out, translateY(10px) scale(.97). Таймер 6 с linear — как есть. */
+.moment { animation: mo-moment-in 300ms var(--ease-out); }
+@keyframes mo-moment-in { from { opacity: 0; transform: translate(-50%, 10px) scale(0.97); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 767px) {
+  .moment { animation-name: mo-moment-in-phone; }
+  @keyframes mo-moment-in-phone { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
+}
+
+/* Поздравление: затемнение 250 ease. */
+.congrats { animation: mo-fade 250ms var(--ease-color); }
+
+/* ───────── «Уменьшить движение»: остаются проявление и цвет; без перемещений, масштаба, рисования ───────── */
+@media (prefers-reduced-motion: reduce) {
+  /* 1: нажима нет; галочка не рисуется, а проявляется за 150 мс. */
+  .cb.mo-live.mo-press { transform: none; }
+  .cb .ck path { stroke-dashoffset: 0; opacity: 0; }
+  .cb.done .ck path { opacity: 1; }
+  .cb.mo-live .ck path, .cb.mo-live.done .ck path { transition: opacity 150ms var(--ease-color); }
+
+  /* 2: строка гаснет за 150 мс, щель закрывается сразу после; появление — высота сразу, проявление 150. */
+  .mo-item, .mo-gaps > .mo-item { transition: grid-template-rows 1ms linear, opacity 150ms var(--ease-color), margin 1ms linear; }
+  .mo-item.mo-out, .mo-gaps > .mo-item.mo-out { transition: opacity 150ms var(--ease-color), grid-template-rows 1ms linear 150ms, margin 1ms linear 150ms; }
+
+  /* Листы, плашки, поздравление — только проявление. */
+  .wsheet { animation-name: mo-fade; }
+  .moment { animation-name: mo-fade; }
+}

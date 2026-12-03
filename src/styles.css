@@ -288,7 +288,7 @@ h1.title {
 .cb.done { border-color: var(--accent-dark); background: var(--accent); }
 
 .group { display: flex; flex-direction: column; }
-.groups { display: flex; flex-direction: column; gap: 22px; padding-top: 4px; }
+.groups { --mo-gap: 22px; display: flex; flex-direction: column; gap: var(--mo-gap); padding-top: 4px; }
 .group-head {
   display: flex; align-items: center; gap: 10px; padding-bottom: 7px; border-bottom: 1px solid var(--line); margin-bottom: 4px;
 }
@@ -374,7 +374,7 @@ h1.title {
 .card-phone .card-title { font-size: 18px; line-height: 24px; }
 .card-phone .card-notes { font-size: 16px; margin-left: 33px !important; width: calc(100% - 33px) !important; }
 .card-phone .card-foot { padding-left: 0; }
-.phone .groups { gap: 18px; }
+.phone .groups { --mo-gap: 18px; }
 .phone .group-head h2 { font-size: 16px; }
 
 /* Плашка «… · Отменить» */
@@ -864,8 +864,7 @@ a.pill-mini:hover { background: var(--chip-hover); }
 .btn-lime { height: 40px; border-radius: 12px; background: var(--accent); padding: 0 16px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; border: 0; cursor: pointer; }
 
 /* ───────── Этап 2 · Моменты роста (холст: ряд «Моменты роста») ───────── */
-.moment { position: fixed; z-index: 75; left: calc(266px + (100% - 276px) / 2); bottom: 36px; transform: translateX(-50%); background: var(--dark); color: #FFFFFF; font-variant-numeric: tabular-nums; animation: moment-in .22s ease-out; }
-@keyframes moment-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.moment { position: fixed; z-index: 75; left: calc(266px + (100% - 276px) / 2); bottom: 36px; transform: translateX(-50%); background: var(--dark); color: #FFFFFF; font-variant-numeric: tabular-nums; }
 .moment .m-btn { height: 34px; border: 0; border-radius: 10px; background: var(--dark-btn); color: #FFFFFF; padding: 0 14px; font-size: 14px; font-weight: 800; cursor: pointer; white-space: nowrap; }
 .moment .m-btn:hover { background: var(--dark-hover); }
 .moment .m-btn.lime { background: var(--accent); color: var(--text); }
@@ -889,8 +888,7 @@ a.pill-mini:hover { background: var(--chip-hover); }
 .m-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--dark-hover); padding-top: 12px; }
 .m-note { font-size: 13px; font-weight: 600; color: var(--on-dark); margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 767px) {
-  .moment { left: 16px; right: 16px; transform: none; bottom: calc(108px + env(safe-area-inset-bottom)); animation-name: moment-in-phone; }
-  @keyframes moment-in-phone { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .moment { left: 16px; right: 16px; transform: none; bottom: calc(108px + env(safe-area-inset-bottom)); }
   .moment-level { width: auto; }
   .moment-hours { justify-content: space-between; }
   .moment-undo { white-space: normal; height: auto; min-height: 50px; padding: 10px 16px; flex-wrap: wrap; row-gap: 2px; }
@@ -965,8 +963,7 @@ a.pill-mini:hover { background: var(--chip-hover); }
 .sum-moment .tx b { font-size: 13px; font-weight: 800; }
 .sum-moment .tx span { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 
-.congrats { position: fixed; inset: 0; z-index: 70; background: rgba(21, 23, 26, .78); display: flex; align-items: center; justify-content: center; gap: 32px; padding: 32px; color: var(--text); animation: moment-fade .25s ease-out; }
-@keyframes moment-fade { from { opacity: 0; } to { opacity: 1; } }
+.congrats { position: fixed; inset: 0; z-index: 70; background: rgba(21, 23, 26, .78); display: flex; align-items: center; justify-content: center; gap: 32px; padding: 32px; color: var(--text); }
 .congrats-x { position: absolute; right: 24px; top: 24px; z-index: 5; width: 40px; height: 40px; border: 0; border-radius: 20px; background: var(--chip); box-shadow: 0 4px 14px rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .congrats-hero { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; color: #FFFFFF; text-align: center; }
 .hero-pic { position: relative; width: 240px; height: 360px; }
@@ -1290,8 +1287,7 @@ a.nav2:hover { background: var(--chip-hover); }
 .pc-badge .locked { position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; border-radius: 50%; background: #F3F4F0; border: 1.5px dashed var(--checkbox); }
 .pc-badge .q { position: absolute; left: -5px; top: -5px; width: 18px; height: 18px; border-radius: 50%; background: var(--dark); border: 2px solid #FFFFFF; display: flex; align-items: center; justify-content: center; }
 .wsheet-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(21, 23, 26, .38); display: flex; align-items: flex-end; }
-.wsheet { width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; background: #FFFFFF; border-radius: 28px 28px 0 0; padding: 8px 20px calc(34px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; animation: sheet-up .22s ease-out; color: var(--text); }
-@keyframes sheet-up { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
+.wsheet { width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; background: #FFFFFF; border-radius: 28px 28px 0 0; padding: 8px 20px calc(34px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; color: var(--text); }
 .wsheet-handle { align-self: center; width: 38px; height: 5px; border-radius: 3px; background: var(--dash); flex-shrink: 0; }
 .ps-head { display: flex; align-items: center; gap: 12px; }
 .ps-head .t { flex: 1; display: flex; flex-direction: column; gap: 2px; }

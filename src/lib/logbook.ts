@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { useStore, useToday } from './store';
 import { doneDay } from './dates';
+import { motionOrigin } from './motion/origin.ts';
 export { doneDay };
 import type { Project, Task } from './types';
 // Правила отметки и переноса — общие с функцией `mcp` (30_ТЗ).
@@ -41,7 +42,8 @@ export function useAutoLog() {
   const pending = store.tasks.some((t) => t.status === 'completed' && !t.logged_at && doneDay(t.completed_at) < today)
     || store.projects.some((p) => p.status === 'completed' && !p.logged_at && doneDay(p.completed_at) < today);
   useEffect(() => {
-    if (!store.loading && mode === 'daily' && pending) logNow(today, true);
+    // Автоперенос — не моё действие: выполненные уходят в Журнал без анимации (34_ТЗ, раздел 2).
+    if (!store.loading && mode === 'daily' && pending) motionOrigin.quietly(() => logNow(today, true));
   }, [store.loading, mode, pending, today, logNow]);
 }
 

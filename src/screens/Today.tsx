@@ -10,6 +10,9 @@ import { useDnd } from '../tasks/dnd';
 import { Icon, Ring } from '../ui/icons';
 import { useIsPhone } from '../ui/useIsPhone';
 import { BadgeHeader } from './parts';
+import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+
+const groupKey = (g: { key: string }) => g.key;
 
 export function Today() {
   const store = useStore();
@@ -59,6 +62,9 @@ export function Today() {
   const ack = () => store.patchSettings({ today_ack_at: new Date().toISOString() });
 
   const hasDraftTop = !!ed.draft && ed.draft.afterId === null;
+  // Пункт 2: последняя строка группы уводит заголовок — группа уходит целиком; новая группа раскрывается.
+  // Смена вида «По проектам / Списком» — без этого (пункт 5).
+  const groupEntries = usePresence(groups, groupKey, { scope: flat ? 'list' : 'projects' });
   const firstIsNone = groups[0]?.kind === 'none';
 
   return (
@@ -92,10 +98,11 @@ export function Today() {
           <span className="empty-hint">Перенесите задачи из Входящих или проектов либо нажмите {phone ? '«+»' : 'N'}, чтобы создать новую</span>
         </div>
       ) : (
-        <div className="groups">
+        <div className="groups mo-gaps">
           {hasDraftTop && !firstIsNone && <TaskList tasks={[]} draftHere />}
-          {groups.map((g, i) => (
-            <section className={'group' + (targetGroup === g.key ? ' drop-group' : '')} key={g.key}>
+          {groupEntries.map(({ key, item: g, exiting, entering }, i) => (
+            <PresenceItem key={key} exiting={exiting} entering={entering}>
+            <section className={'group' + (targetGroup === g.key ? ' drop-group' : '')}>
               {g.kind === 'project' && g.project && (
                 <div className="group-head">
                   <Ring size={18} progress={projectProgress(store, g.project.id)} done={g.project.status === 'completed'} />
@@ -118,6 +125,7 @@ export function Today() {
               <TaskList tasks={g.tasks} draftHere={i === 0 && g.kind === 'none'}
                 mode={{ showProject: flat || g.kind === 'evening', newDots: true }} drag={drops.today(g.key, homeOf, placeOfGroup)} />
             </section>
+            </PresenceItem>
           ))}
         </div>
       )}

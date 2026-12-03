@@ -7,6 +7,9 @@ import { useNewTaskContext } from '../tasks/editing';
 import { Icon } from '../ui/icons';
 import type { Project, Task } from '../lib/types';
 import { BadgeHeader } from './parts';
+import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+
+const dayKey = (d: { key: string }) => d.key;
 
 type Entry = { day: string; task?: Task; project?: Project };
 
@@ -28,6 +31,8 @@ export function Log() {
       .map((p) => ({ day: doneDay(p.completed_at || p.logged_at), project: p })),
   ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
   const days = [...new Set(entries.map((e) => e.day))];
+  // Пункт 2: снял отметку у последней задачи дня — день уходит целиком.
+  const dayEntries = usePresence(days.map((d) => ({ key: d, list: entries.filter((e) => e.day === d) })), dayKey);
   const label = (d: string) => (d === today ? 'Сегодня' : d === yesterday ? 'Вчера' : shortDate(d));
   const dateCol = (d: string) => (d === today ? 'сегодня' : shortDate(d));
   const areaName = (p: Project) => store.areas.find((a) => a.id === p.area_id)?.name;
@@ -49,11 +54,11 @@ export function Log() {
           <span className="empty-hint">Сюда переносятся выполненные задачи и завершённые проекты — Shift+⌘Y или режим из настроек.</span>
         </div>
       )}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
-        {days.map((d) => {
-          const list = entries.filter((e) => e.day === d);
+      <div className="mo-gaps" style={{ display: 'flex', flexDirection: 'column', gap: 26, '--mo-gap': '26px' } as React.CSSProperties}>
+        {dayEntries.map(({ key: d, item: { list }, exiting, entering }) => {
           return (
-            <section key={d} className="group">
+            <PresenceItem key={d} exiting={exiting} entering={entering}>
+            <section className="group">
               <div className="group-head"><h2>{label(d)}</h2></div>
               <TaskList tasks={list.filter((e) => e.task).map((e) => e.task!)}
                 mode={{ showProject: true, alwaysSkill: true, logDate: (t) => dateCol(doneDay(t.completed_at || t.logged_at)) }} />
@@ -72,6 +77,7 @@ export function Log() {
                 </Link>
               ))}
             </section>
+            </PresenceItem>
           );
         })}
       </div>

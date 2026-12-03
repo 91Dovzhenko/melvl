@@ -37,6 +37,8 @@ type Editing = {
   register: (ctx: NewTaskContext | null) => void;
   /** Раскрытая карточка сообщает, как сохранить свои правки (для действий панели). */
   setCommit: (fn: (() => void) | null) => void;
+  /** Снять свою функцию сохранения — только если зарегистрирована именно она (уходящая карточка не снимает чужую, 34_ТЗ). */
+  releaseCommit: (fn: () => void) => void;
   /** Сохранить и закрыть раскрытую карточку. */
   commitOpen: () => void;
 };
@@ -58,6 +60,7 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback((ctx: NewTaskContext | null) => { ctxRef.current = ctx; }, []);
   const commitRef = useRef<(() => void) | null>(null);
   const setCommit = useCallback((fn: (() => void) | null) => { commitRef.current = fn; }, []);
+  const releaseCommit = useCallback((fn: () => void) => { if (commitRef.current === fn) commitRef.current = null; }, []);
   const commitOpen = useCallback(() => { commitRef.current?.(); }, []);
 
   const requestNew = useCallback(() => {
@@ -109,9 +112,9 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
     open: (id) => { setDraft(null); setSelected(id); setEditing(id); },
     close: () => setEditing(null),
     closeIf: (id) => setEditing((cur) => (cur === id ? null : cur)),
-    requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, commitOpen,
+    requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, commitOpen,
     patchDraft: (changes) => setDraft((d) => (d ? { ...d, fields: { ...d.fields, ...changes } } : d)),
-  }), [selectedId, editingId, draft, requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, commitOpen]);
+  }), [selectedId, editingId, draft, requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, commitOpen]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

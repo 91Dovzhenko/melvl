@@ -3,9 +3,11 @@
 // Пока тянут: исходная строка скрыта, в списке-цели — плашка (data-dnd-slot), строки разъезжаются (FLIP, 150 мс),
 // копия строки едет у курсора (клон DOM). Отпустил — копия «садится» на плашку (180 мс) и только потом меняются данные;
 // нельзя / Esc — копия возвращается на исходное место (200 мс). «Уменьшить движение» — без анимации.
+// Кривые — токены раздела 24 (34_ТЗ): разъезд и возврат — --ease-in-out, посадка — --ease-out.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useIsPhone } from '../ui/useIsPhone';
+import { EASE, LEGACY, motionOrigin, reducedMotion } from '../lib/motion';
 
 export type DragKind = 'task' | 'project' | 'area';
 export type DragItem = { kind: DragKind; id: string };
@@ -48,8 +50,8 @@ type Api = {
 const Ctx = createContext<Api | null>(null);
 const THRESHOLD = 4;
 const EDGE = 40;
-const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const T = { shift: 150, land: 180, back: 200 };
+const reduced = reducedMotion;
+const T = { shift: LEGACY.dndShift, land: LEGACY.dndLand, back: LEGACY.dndBack };
 /** Следующий кадр; в фоновой вкладке кадров нет — тогда по таймеру. */
 const nextFrame = (fn: () => void) => {
   let done = false;
@@ -176,13 +178,13 @@ export function DndProvider({ children }: { children: React.ReactNode }) {
   };
 
   /** Копия едет к прямоугольнику (плашке или исходному месту), потом done. */
-  const settle = (rect: DOMRect | null, ms: number, done: () => void) => {
+  const settle = (rect: DOMRect | null, ms: number, ease: string, done: () => void) => {
     const c = copyRef.current, d = live.current;
     if (!d) return;
     d.phase = 'settle';
     cancelAnimationFrame(raf.current);
     if (!c || !rect || reduced()) { done(); return; }
-    c.style.transition = `transform ${ms}ms ease-out, opacity ${ms}ms ease-out`;
+    c.style.transition = `transform ${ms}ms ${ease}, opacity ${ms}ms ${ease}`;
     c.style.transform = `translate(${rect.left}px, ${rect.top}px)`;
     c.style.opacity = '1';
     let fired = false;
@@ -198,7 +200,7 @@ export function DndProvider({ children }: { children: React.ReactNode }) {
     if (!v) { cleanup(); return; }
     // Плашка встаёт на исходное место, копия едет туда.
     setView({ ...v, over: v.origin, nav: null, faded: false, narrow: false });
-    nextFrame(() => settle(slotRect(), T.back, cleanup));
+    nextFrame(() => settle(slotRect(), T.back, EASE.inOut, cleanup));
   };
 
   const finish = () => {
@@ -207,7 +209,7 @@ export function DndProvider({ children }: { children: React.ReactNode }) {
     if (v.nav && navRef.current) {
       const key = v.nav;
       cleanup();
-      navRef.current.drop(d.item.id, key);
+      motionOrigin.quietly(() => navRef.current!.drop(d.item.id, key));
       return;
     }
     if (!v.over || v.faded) { goBack(); return; }
@@ -216,8 +218,9 @@ export function DndProvider({ children }: { children: React.ReactNode }) {
     const others = rowsOf(entry.el.current, d.item.id).map((r) => r.dataset.dndRow!);
     const over = v.over;
     const unchanged = over.list === v.origin.list && over.index === v.origin.index;
-    settle(slotRect(), T.land, () => {
-      if (!unchanged) entry.spec.current.drop(d.item, over.index, others);
+    settle(slotRect(), T.land, EASE.out, () => {
+      // Копия уже села на место — строки встают сразу, без ухода и появления (пункт 2 не повторяет посадку).
+      if (!unchanged) motionOrigin.quietly(() => entry.spec.current.drop(d.item, over.index, others));
       cleanup();
     });
   };
@@ -351,7 +354,8 @@ function useFlip(el: React.RefObject<HTMLElement | null>, v: View | null) {
     const active = !!v || wasActive.current;
     wasActive.current = !!v;
     if (!node) return;
-    const rows = [...node.querySelectorAll<HTMLElement>(':scope > [data-dnd-row], :scope > [data-dnd-slot]')];
+    // Строки списка (в обёртках пункта 2 — .mo-item) и плашка; вложенные списки — не наши.
+    const rows = [...node.querySelectorAll<HTMLElement>('[data-dnd-row], [data-dnd-slot]')].filter((r) => r.parentElement?.closest('[data-dnd-list]') === node);
     const next = new Map<string, number>();
     for (const r of rows) next.set(r.dataset.dndRow ?? 'slot', r.offsetTop);
     if (active && !reduced()) {
@@ -364,7 +368,7 @@ function useFlip(el: React.RefObject<HTMLElement | null>, v: View | null) {
         r.style.transition = 'none';
         r.style.transform = `translateY(${was - now}px)`;
         void r.offsetHeight;
-        r.style.transition = `transform ${T.shift}ms ease-out`;
+        r.style.transition = `transform ${T.shift}ms ${EASE.inOut}`;
         r.style.transform = '';
       }
     }

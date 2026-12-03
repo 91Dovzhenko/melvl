@@ -6,6 +6,7 @@ import { copiesCreatedSince } from './newTasks';
 import type { Area, Goal, GoalMeasurement, GoalStep, Project, Settings, Skill, TableName, Tables, Task } from './types';
 import type { TimeCategory, TimeDirection, TimeSlot, TimeStage, TimeWeekSchedule } from './time/types';
 import type { SlotChange } from './time/day';
+import { motionOrigin } from './motion/origin.ts';
 
 export type Data = {
   areas: Area[]; projects: Project[]; tasks: Task[]; skills: Skill[];
@@ -158,6 +159,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     const time = await loadTime(supabase);
     const err = init.error || a.error || p.error || t.error || s.error || st.error || g.error || gs.error || gm.error || time.error;
     if (err) { toast('Не удалось загрузить данные'); console.error(err); }
+    // Загрузка (и перезагрузка после отметки, возврата на экран, переподключения) — не моё действие: без анимации.
+    motionOrigin.markRemote();
     setData((d) => ({
       areas: (a.data as Area[]) ?? d.areas,
       projects: (p.data as Project[]) ?? d.projects,
@@ -181,7 +184,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   useEffect(() => {
     if (today === firstDay.current) return;
     firstDay.current = today;
-    if (offline) setData((d) => generateLocal(d, today));
+    if (offline) { motionOrigin.markRemote(); setData((d) => generateLocal(d, today)); }
     else void load();
   }, [today, load, offline]);
 
@@ -254,6 +257,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   }, []);
 
   const applyRemote = (table: TableName | 'repeat_rules' | 'settings' | 'time_slots', type: string, row: Record<string, unknown>, old: Record<string, unknown>) => {
+    // Пришло с другого устройства или от Claude — встаёт сразу (34_ТЗ, раздел 2).
+    motionOrigin.markRemote();
     if (table === 'settings') {
       if (type === 'DELETE' || pending.current.has('settings')) return;
       const next = {} as Record<string, unknown>;
@@ -311,6 +316,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   const insert = useCallback(<T extends TableName>(table: T, row: Partial<Tables[T]>) => {
     const full = defaults(table, row);
     recorder.current?.push({ kind: 'insert', table, id: full.id });
+    motionOrigin.markLocal();
     setTable(table, (rows) => [...rows, full]);
     if (supabase && !offline) {
       const payload = { ...full } as Record<string, unknown>;
@@ -338,6 +344,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     if (table === 'tasks' && 'when_date' in changes && (changes as Partial<Task>).when_date !== (prev as Task).when_date && !('when_set_at' in changes)) {
       (changes as Partial<Task>).when_set_at = (changes as Partial<Task>).when_date ? now() : null;
     }
+    motionOrigin.markLocal();
     setTable(table, (rows) => rows.map((r) => (r.id === id ? { ...r, ...changes } : r)));
     // Направление перенесли в другую категорию — его слоты тоже (в базе — on update cascade).
     if (table === 'time_directions' && 'category_id' in changes) {
@@ -364,6 +371,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     const prev = (dataRef.current[table] as { id: string }[]).find((r) => r.id === id);
     if (!prev) return;
     recorder.current?.push({ kind: 'remove', table, row: prev });
+    motionOrigin.markLocal();
     setTable(table, (rows) => rows.filter((r) => r.id !== id));
     if (table === 'tasks' && isHabitCopy(prev as never)) {
       setData((d) => ({ ...d, habitGhosts: [...d.habitGhosts.filter((x) => x.id !== id), { ...(prev as Task), deleted_at: now() }] }));
@@ -391,6 +399,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
       return { slot: c.slot, value: b ? { category_id: b.category_id, direction_id: b.direction_id, project_id: b.project_id, stage_id: b.stage_id } : null };
     });
     recorder.current?.push({ kind: 'slots', date, prev });
+    motionOrigin.markLocal();
     const stamp = now();
     const touched = new Set(changes.map((c) => c.slot));
     const apply = (list: SlotChange[], at: string) => setData((d) => ({
@@ -436,6 +445,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
         remove(step.table, step.id);
       } else if (step.kind === 'remove') {
         const row = { ...step.row, deleted_at: null };
+        motionOrigin.markLocal();
         setTable(step.table, (rows) => (rows.some((r) => r.id === row.id) ? rows : [...rows, row as never]));
         if (step.table === 'tasks') setData((d) => ({ ...d, habitGhosts: d.habitGhosts.filter((x) => x.id !== row.id) }));
         if (supabase && !offline) {
@@ -469,6 +479,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
 
   const patchSettings = useCallback((changes: Partial<Settings>) => {
     const prev = dataRef.current.settings;
+    motionOrigin.markLocal();
     setData((d) => ({ ...d, settings: { ...d.settings, ...changes } }));
     if (supabase && !offline) {
       track('settings', supabase.from('settings').update(changes).not('owner', 'is', null)).then(({ error }) => {
@@ -519,7 +530,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   }, [offline, load, toast]);
 
   const reload = useCallback(async () => {
-    if (offline) { setData((d) => generateLocal(d, todayISO())); return; }
+    if (offline) { motionOrigin.markRemote(); setData((d) => generateLocal(d, todayISO())); return; }
     await load();
   }, [offline, load]);
 

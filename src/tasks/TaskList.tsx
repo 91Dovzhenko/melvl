@@ -14,6 +14,9 @@ import { hasLink, LinkText } from '../ui/LinkText';
 import { isNewTask } from '../lib/newTasks';
 import { useDndList, useDragSource, type ListSpec } from './dnd';
 import { useTaskToggle } from '../growth/Moments';
+import { isLive, touchLive } from '../lib/motion';
+import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+import { useLocation } from 'react-router-dom';
 
 export type RowMode = {
   /** Показывать проект под задачей. */
@@ -39,22 +42,48 @@ export function TaskList({ tasks, mode = {}, draftHere = false, drag }: { tasks:
   const phoneLayout = useIsPhone();
   const d = drag ?? noDrag;
   const dnd = useDndList(d.id, { kind: 'task', ids: tasks.map((t) => t.id), resolve: d.resolve, drop: d.drop }, !!drag && !phoneLayout);
+  const { pathname } = useLocation();
   // На iPhone новая задача — карточкой сверху экрана (PhoneNewTask), не в списке.
   if (phoneLayout) draftHere = false;
   const draftAfter = ed.draft?.afterId ?? null;
-  const items: React.ReactNode[] = [];
-  if (ed.draft && draftHere && draftAfter === null && tasks.length === 0) items.push(<TaskCard key="draft" />);
+  const draftInList = !!ed.draft && !phoneLayout && (draftHere || tasks.some((t) => t.id === draftAfter));
+  // Новая задача из карточки в списке: карточка сама становится строкой (пункт 3) — без раскрытия по пункту 2.
+  const hadDraft = useRef(false);
+  const noEnter = hadDraft.current && !draftInList && ed.selectedId ? new Set([ed.selectedId]) : undefined;
+  hadDraft.current = draftInList;
   // Пока тянут: исходной строки нет, на месте — плашка.
   const shown = dnd.hidden ? tasks.filter((t) => t.id !== dnd.hidden) : tasks;
-  shown.forEach((t, i) => {
-    if (dnd.slot === i) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
-    items.push(ed.editingId === t.id ? <TaskCard key={t.id} task={t} /> : <TaskRow key={t.id} task={t} mode={mode} dragList={drag ? d.id : undefined} />);
+  // Пункт 2: ушедшая от моего действия строка доигрывает уход на своём месте; заход в раздел и перетаскивание — сразу.
+  const entries = usePresence(shown, taskKey, { scope: pathname + '|' + d.id, instant: dnd.hidden !== null, noEnter });
+  // Задача ушла из раскрытой карточки (удалить, перенести — карточка закрывается тем же действием):
+  // уходит сама карточка, без подмены на строку.
+  const exitCards = useRef(new Set<string>());
+  const prevEditing = useRef(ed.editingId);
+  for (const e of entries) if (e.exiting && e.key === prevEditing.current) exitCards.current.add(e.key);
+  for (const k of [...exitCards.current]) if (!entries.some((e) => e.exiting && e.key === k)) exitCards.current.delete(k);
+  prevEditing.current = ed.editingId;
+  const items: React.ReactNode[] = [];
+  if (ed.draft && draftHere && draftAfter === null && tasks.length === 0) items.push(<TaskCard key="draft" />);
+  const lastLive = entries.reduce((n, e, i) => (e.exiting ? n : i), -1);
+  let i = 0;
+  entries.forEach((e, at) => {
+    const t = e.item;
+    if (!e.exiting && dnd.slot === i) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
+    items.push(
+      <PresenceItem key={e.key} exiting={e.exiting} entering={e.entering}>
+        {(ed.editingId === t.id && !e.exiting) || (e.exiting && exitCards.current.has(e.key)) ? <TaskCard task={t} /> : <TaskRow task={t} mode={mode} dragList={drag && !e.exiting ? d.id : undefined} />}
+      </PresenceItem>,
+    );
+    if (e.exiting) return;
     if (ed.draft && draftAfter === t.id && !phoneLayout) items.push(<TaskCard key="draft" />);
-    if (ed.draft && draftHere && draftAfter === null && i === tasks.length - 1) items.push(<TaskCard key="draft" />);
+    if (ed.draft && draftHere && draftAfter === null && at === lastLive) items.push(<TaskCard key="draft" />);
+    i++;
   });
   if (dnd.slot !== null && dnd.slot >= shown.length) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
   return <div className="task-list" ref={dnd.ref as React.RefObject<HTMLDivElement>} data-dnd-list={drag ? d.id : undefined}>{items}</div>;
 }
+
+const taskKey = (t: Task) => t.id;
 
 function Checkbox({ task, size }: { task: Task; size: 'mac' | 'phone' }) {
   if (task.is_template) {
@@ -67,19 +96,27 @@ function Checkbox({ task, size }: { task: Task; size: 'mac' | 'phone' }) {
 function CheckboxInner({ task, size }: { task: Task; size: 'mac' | 'phone' }) {
   const toggle = useTaskToggle();
   const done = task.status === 'completed';
+  const live = isLive('check:' + task.id);
+  const [pressed, setPressed] = useState(false);
+  const press = useRef(0);
+  useEffect(() => () => window.clearTimeout(press.current), []);
   return (
-    <button type="button" className={'cb' + (done ? ' done' : '') + (task.someday ? ' dashed' : '') + (size === 'phone' ? ' cb-phone' : '')}
+    <button type="button" className={'cb' + (done ? ' done' : '') + (task.someday ? ' dashed' : '') + (size === 'phone' ? ' cb-phone' : '') + (live ? ' mo-live' : '') + (pressed ? ' mo-press' : '')}
       aria-label={(done ? 'Снять отметку: ' : 'Выполнить: ') + (task.title || 'задача')}
       onClick={(e) => {
         e.stopPropagation();
+        // Пункт 1: переходы включаются только на моё нажатие; при отметке — короткий нажим 80 мс.
+        touchLive('check:' + task.id);
+        window.clearTimeout(press.current);
+        setPressed(!done);
+        if (!done) press.current = window.setTimeout(() => setPressed(false), 80);
         // Отметка — с моментами роста; снять отметку — задача возвращается в работу (и из Журнала тоже), уровни тихо откатываются.
         toggle(task);
       }}>
-      {done && (
-        <svg width={size === 'phone' ? 13 : 10} height={size === 'phone' ? 13 : 10} viewBox="0 0 12 12" fill="none" aria-hidden="true">
-          <path d="M2.4 6.3l2.4 2.4L9.6 3.8" stroke="#15171A" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      )}
+      {/* Галочка всегда в разметке: рисуется по пути (stroke-dashoffset), см. motion.css. */}
+      <svg className="ck" width={size === 'phone' ? 13 : 10} height={size === 'phone' ? 13 : 10} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path d="M2.4 6.3l2.4 2.4L9.6 3.8" stroke="#15171A" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
     </button>
   );
 }
@@ -122,6 +159,8 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
   // Тянуть можно и открытые, и выполненные (19_ТЗ, 6.1) — только на Mac и только в списке с перетаскиванием (в Журнале его нет).
   const startDrag = useDragSource(dragList ? { kind: 'task', id: task.id } : null, dragList ?? '');
   const isNew = !!mode.newDots && isNewTask(task, today, store.settings.today_ack_at);
+  // Пункт 1: строка сереет плавно только после моего нажатия на квадрат.
+  const lineMotion = isLive('check:' + task.id) ? ' mo-live-line' + (done ? ' mo-dim' : '') : '';
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLSpanElement>(null);
   const projRef = useRef<HTMLSpanElement>(null);
@@ -179,7 +218,7 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
         )}
         <Checkbox task={task} size="mac" />
         {mode.logDate && <span className="log-date">{mode.logDate(task)}</span>}
-        <div className="row-line one" style={{ opacity: done ? (mode.logDate ? 0.55 : 0.42) : 1 }}>
+        <div className={'row-line one' + lineMotion} style={{ opacity: done ? (mode.logDate ? 0.55 : 0.42) : 1 }}>
           {isNew && <span className="new-dot" role="img" aria-label="Новая задача" title="Новая — пришла в «Сегодня» сама" />}
           {chip}
           <span ref={titleRef} className="row-title one">{task.title || <span className="muted">Без названия</span>}</span>
@@ -214,7 +253,7 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
       {menuAt && <TaskContextMenu task={task} at={menuAt} onClose={() => setMenuAt(null)} />}
       <Checkbox task={task} size={phone ? 'phone' : 'mac'} />
       {mode.logDate && <span className="log-date">{mode.logDate(task)}</span>}
-      <div className="row-body" style={{ opacity: done && !mode.logDate ? 0.42 : 1 }}>
+      <div className={'row-body' + lineMotion} style={{ opacity: done && !mode.logDate ? 0.42 : 1 }}>
         {/* Одна строка текста, как в Things: метка срока перед названием, название переносится,
             иконки и оценка идут сразу за последним словом. */}
         <div className="row-line">
@@ -298,11 +337,12 @@ export function TaskCard({ task }: { task?: Task }) {
   };
   const commitRef = useRef(commit);
   commitRef.current = commit;
-  const { setCommit } = ed;
+  const { setCommit, releaseCommit } = ed;
   useEffect(() => {
-    setCommit(() => commitRef.current());
-    return () => setCommit(null);
-  }, [setCommit]);
+    const fn = () => commitRef.current();
+    setCommit(fn);
+    return () => releaseCommit(fn);
+  }, [setCommit, releaseCommit]);
 
   useEffect(() => {
     // iPhone, существующая задача: без клавиатуры (как в Things) — видны свойства и панель действий;
