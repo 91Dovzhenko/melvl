@@ -1,3 +1,4 @@
+import { useFlip } from './lib/motion/flip';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './lib/session';
@@ -96,7 +97,7 @@ function useShortcuts() {
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyS') {
         e.preventDefault();
-        if (document.querySelector('[aria-modal="true"], .pop, .sheet-scrim')) return;
+        if (document.querySelector('[aria-modal="true"], .pop:not(.mo-ghost), .sheet-scrim:not(.mo-ghost)')) return;
         if (ed.editingId || ed.draft) { window.dispatchEvent(new Event(WHEN_CARD_EVENT)); return; }
         const sel = ed.selectedId ? store.tasks.find((t) => t.id === ed.selectedId) : null;
         if (sel && !sel.is_template) window.dispatchEvent(new CustomEvent(WHEN_ROW_EVENT, { detail: sel.id }));
@@ -187,6 +188,8 @@ function useOpenTask() {
 
 function Shell() {
   const phone = useIsPhone();
+  // Пункт 4: переезд строк после моего изменения — эффект оболочки идёт после всех списков.
+  useFlip(useStore());
   const ed = useEditing();
   const loc = useLocation();
   useShortcuts();

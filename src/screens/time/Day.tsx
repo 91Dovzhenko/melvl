@@ -224,7 +224,7 @@ export function DayView() {
     const down = (e: MouseEvent) => {
       const t = e.target as Node;
       if (listRef.current?.contains(t) || popRef.current?.contains(t)) return;
-      if ((t as HTMLElement).closest?.('.pop, .modal-scrim, .toast')) return;
+      if ((t as HTMLElement).closest?.('.pop:not(.mo-ghost), .modal-scrim, .toast')) return;
       setPopOpen(false); setSel([]); setBlockSel(false); setSplit(null);
     };
     document.addEventListener('mousedown', down);

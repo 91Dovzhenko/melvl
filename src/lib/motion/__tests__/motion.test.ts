@@ -182,3 +182,23 @@ test('Кривая · bezier: края и монотонность ease-in-out',
   for (let x = 0.01; x <= 1; x += 0.01) { const y = f(x); assert.ok(y >= prev - 1e-9); prev = y; }
   assert.ok(bezier(...BEZIER.out)(0.3) > 0.8, 'сильная ease-out быстро набирает');
 });
+
+import { movedKeys } from '../lis.ts';
+
+test('пункт 4: переехала одна строка, а не соседи', () => {
+  assert.deepEqual([...movedKeys(['a', 'b', 'c', 'd'], ['b', 'c', 'd', 'a'])], ['a']);
+  assert.deepEqual([...movedKeys(['a', 'b', 'c', 'd'], ['d', 'a', 'b', 'c'])], ['d']);
+  assert.deepEqual([...movedKeys(['a', 'b', 'c'], ['a', 'b', 'c'])], []);
+  assert.deepEqual([...movedKeys(['a', 'b', 'c'], ['a', 'c'])], []); // ушедшая — не переезд
+  assert.equal(movedKeys(['a', 'b'], ['b', 'a']).size, 1);
+});
+
+test('пункт 4: метка «моё действие» сообщает о себе до изменения, но не в quietly', () => {
+  const o = new MotionOrigin(() => 0);
+  let n = 0;
+  o.onLocal = () => n++;
+  o.markLocal();
+  o.quietly(() => o.markLocal());
+  o.markRemote();
+  assert.equal(n, 1);
+});

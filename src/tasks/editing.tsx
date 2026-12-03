@@ -68,7 +68,8 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
     const ctx = ctxRef.current ?? { defaults: {}, list: [] };
     if (ctx.onNew) { ctx.onNew(); return; }
     const sel = ctx.list.find((t) => t.id === selectedId);
-    const fields: Partial<Task> = { ...ctx.defaults };
+    // id — заранее: карточка новой задачи и строка после сохранения — один и тот же элемент (34_ТЗ, пункт 3: карточка сворачивается в строку).
+    const fields: Partial<Task> = { ...ctx.defaults, id: crypto.randomUUID() };
     if (sel) for (const k of ctx.inheritFromSelected ?? []) (fields as Record<string, unknown>)[k] = sel[k];
     fields.sort_order = orderAfter(ctx.list, sel, 'sort_order');
     fields.today_order = orderAfter(ctx.list, sel, 'today_order');

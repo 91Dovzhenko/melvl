@@ -21,6 +21,8 @@ type Shown =
   | { kind: 'reopened'; skill: string; minutes: number; level: number };
 
 const DURATION = { hours: 6000, level: 8000, reopened: 4000 } as const;
+/** Журнал «сразу»: сколько отмеченная строка стоит на месте перед уходом. */
+const LOG_DELAY = 600;
 
 type Ctx = { toggle: (task: Task) => void };
 const MomentsCtx = createContext<Ctx | null>(null);
@@ -39,6 +41,8 @@ export function MomentsProvider({ children }: { children: React.ReactNode }) {
   const timer = useRef<number | undefined>(undefined);
   const storeRef = useRef(store);
   storeRef.current = store;
+  const logTimers = useRef(new Map<string, number>());
+  useEffect(() => () => { for (const id of logTimers.current.values()) window.clearTimeout(id); }, []);
 
   const show = useCallback((s: Shown) => {
     window.clearTimeout(timer.current);
@@ -51,6 +55,8 @@ export function MomentsProvider({ children }: { children: React.ReactNode }) {
   const reopen = useCallback((taskId: string) => {
     const s = storeRef.current;
     const m = taskMoment(s, taskId);
+    window.clearTimeout(logTimers.current.get(taskId));
+    logTimers.current.delete(taskId);
     s.patch('tasks', taskId, { status: 'open', completed_at: null, logged_at: null });
     if (m.kind === 'none') { window.clearTimeout(timer.current); setShown(null); return; }
     show({ kind: 'reopened', skill: s.skills.find((x) => x.id === m.skillId)?.name ?? '', minutes: m.minutes, level: m.skill.from });
@@ -63,7 +69,18 @@ export function MomentsProvider({ children }: { children: React.ReactNode }) {
     // Моменты считаем по данным «после отметки» сразу, не дожидаясь обновления состояния.
     const after = { tasks: s.tasks.map((t) => (t.id === task.id ? { ...t, ...fields } as Task : t)), projects: s.projects, skills: s.skills };
     const m = taskMoment(after, task.id);
-    s.patch('tasks', task.id, fields);
+    // Журнал «сразу» (34_ТЗ, решение 3 дек.): как в Things — галочка дорисовывается, строка стоит LOG_DELAY,
+    // потом уходит в Журнал по пункту 2. Сняли отметку за это время — ничего не уходит.
+    const { logged_at: loggedAt, ...now } = fields;
+    s.patch('tasks', task.id, now);
+    if (loggedAt) {
+      window.clearTimeout(logTimers.current.get(task.id));
+      logTimers.current.set(task.id, window.setTimeout(() => {
+        logTimers.current.delete(task.id);
+        const cur = storeRef.current.tasks.find((t) => t.id === task.id);
+        if (cur && cur.status === 'completed' && !cur.logged_at) storeRef.current.patch('tasks', task.id, { logged_at: loggedAt });
+      }, LOG_DELAY));
+    }
     // Новый общий уровень — громко: экран поздравления поверх текущего экрана (вместо плашки).
     if (m.kind === 'total') { window.clearTimeout(timer.current); setShown(null); setCongrats({ level: m.total.to, chapter: m.closedChapter! }); return; }
     const view = describe(m, after, task.id);

@@ -14,6 +14,8 @@ export class MotionOrigin {
   private lastAt = -Infinity;
   private quiet = 0;
   private clock: Clock;
+  /** Вызывается перед каждым моим изменением (не в quietly) — пункт 4 снимает положения строк до перерисовки. */
+  onLocal: (() => void) | null = null;
   constructor(clock: Clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())) {
     this.clock = clock;
   }
@@ -21,6 +23,7 @@ export class MotionOrigin {
   /** Своё изменение данных (стор). Внутри quietly() — не считается. */
   markLocal() {
     if (this.quiet > 0) { this.markRemote(); return; }
+    this.onLocal?.();
     this.lastKind = 'local';
     this.lastAt = this.clock();
   }

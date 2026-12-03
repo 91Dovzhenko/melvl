@@ -11,22 +11,23 @@ export type Entry<T> = {
 };
 
 /**
- * Новый список с учётом уходящих. animate = false — всё мгновенно: ушедших нет, новых не раскрываем.
+ * Новый список с учётом уходящих. animate = false — всё мгновенно: ушедших нет, новых не раскрываем;
+ * функция — решение по ключу (черновик новой задачи раскрывается и уходит всегда).
  * Уходящая встаёт после ближайшей предыдущей строки, которая ещё на экране (или в начало).
  */
-export function reconcile<T>(prev: Entry<T>[], next: T[], keyOf: (x: T) => string, animate: boolean): Entry<T>[] {
+export function reconcile<T>(prev: Entry<T>[], next: T[], keyOf: (x: T) => string, animateAll: boolean | ((key: string) => boolean)): Entry<T>[] {
+  const anim = typeof animateAll === 'function' ? animateAll : () => animateAll;
   const before = new Map(prev.map((e) => [e.key, e]));
   const result: Entry<T>[] = next.map((item) => {
     const key = keyOf(item);
     const was = before.get(key);
     // Появилась впервые — раскрывается; вернулась во время ухода — переход развернётся сам.
-    return { key, item, exiting: false, entering: animate && !was };
+    return { key, item, exiting: false, entering: anim(key) && !was };
   });
-  if (!animate) return result;
   const nextKeys = new Set(result.map((e) => e.key));
   for (let i = 0; i < prev.length; i++) {
     const e = prev[i];
-    if (nextKeys.has(e.key)) continue;
+    if (nextKeys.has(e.key) || !anim(e.key)) continue;
     let at = 0;
     for (let j = i - 1; j >= 0; j--) {
       const idx = result.findIndex((r) => r.key === prev[j].key);

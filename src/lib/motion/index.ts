@@ -7,3 +7,5 @@ export { diffDigits, changedAt, type DigitSlot } from './digits.ts';
 export { FlareLog, browserFlareStore, type FlareStore } from './flare.ts';
 export { reconcile, dropExited, type Entry } from './presence.ts';
 export { touchLive, isLive } from './live.ts';
+export { installInputTracker, fromKeyboard } from './input.ts';
+export { movedKeys } from './lis.ts';

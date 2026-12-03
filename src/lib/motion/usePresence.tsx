@@ -12,8 +12,10 @@ type Opts = {
   scope?: string;
   /** Сейчас не анимировать ни уход, ни появление (например, идёт перетаскивание). */
   instant?: boolean;
-  /** Эти ключи появляются без раскрытия (новая задача из карточки — карточка сама сворачивается в строку). */
+  /** Эти ключи появляются без раскрытия. */
   noEnter?: ReadonlySet<string>;
+  /** Эти ключи раскрываются и уходят всегда, даже не от изменения данных (карточка новой задачи). */
+  force?: ReadonlySet<string>;
 };
 
 export function usePresence<T>(items: T[], keyOf: (x: T) => string, opts: Opts = {}): Entry<T>[] {
@@ -24,8 +26,9 @@ export function usePresence<T>(items: T[], keyOf: (x: T) => string, opts: Opts =
   if (!s || s.scope !== opts.scope) {
     state.current = { list: reconcile([], items, keyOf, false), input: items, scope: opts.scope };
   } else if (!same) {
-    const animate = !opts.instant && motionOrigin.isLocal();
-    let list = reconcile(s.list, items, keyOf, animate);
+    const local = !opts.instant && motionOrigin.isLocal();
+    const force = opts.force;
+    let list = reconcile(s.list, items, keyOf, force?.size ? (k) => local || force.has(k) : local);
     if (opts.noEnter?.size) list = list.map((e) => (e.entering && opts.noEnter!.has(e.key) ? { ...e, entering: false } : e));
     state.current = { list, input: items, scope: opts.scope };
   }
@@ -57,7 +60,7 @@ export function usePresence<T>(items: T[], keyOf: (x: T) => string, opts: Opts =
  * Обёртка строки или группы. exiting — уходит (неактивна для мыши и клавиатуры); entering — раскрыться при появлении.
  * В idle-состоянии обёртка не меняет вид: grid 1fr, без обрезки.
  */
-export function PresenceItem({ exiting, entering, children, className }: { exiting: boolean; entering: boolean; children: React.ReactNode; className?: string }) {
+export function PresenceItem({ exiting, entering, children, className, flipKey }: { exiting: boolean; entering: boolean; children: React.ReactNode; className?: string; flipKey?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -82,7 +85,7 @@ export function PresenceItem({ exiting, entering, children, className }: { exiti
     return () => window.clearTimeout(t);
   }, [exiting]);
   return (
-    <div ref={ref} className={'mo-item' + (exiting ? ' mo-out' : '') + (className ? ' ' + className : '')}
+    <div ref={ref} className={'mo-item' + (exiting ? ' mo-out' : '') + (className ? ' ' + className : '')} data-flip-key={flipKey}
       inert={exiting || undefined} aria-hidden={exiting || undefined}>
       <div className="mo-in">{children}</div>
     </div>

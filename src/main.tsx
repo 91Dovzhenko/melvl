@@ -4,6 +4,11 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import './styles.css';
 import './lib/motion/motion.css';
+import { installInputTracker } from './lib/motion/input';
+import { installFlip } from './lib/motion/flip';
+
+installInputTracker();
+installFlip();
 
 registerSW({ immediate: true });
 

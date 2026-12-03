@@ -58,7 +58,7 @@ export function Plans() {
           const name = d === tomorrow ? 'Завтра' : WEEKDAY[dt.getDay()];
           const far = dt.getMonth() !== parseISO(today).getMonth();
           return (
-            <PresenceItem key={d} exiting={exiting} entering={entering}>
+            <PresenceItem key={d} flipKey={'g:' + d} exiting={exiting} entering={entering}>
             <section className={targetDay === d ? 'drop-day' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="day-head">
                 <span className="day-num">{dt.getDate()}</span>

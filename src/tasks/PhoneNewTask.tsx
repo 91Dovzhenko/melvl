@@ -67,7 +67,7 @@ export function PhoneNewTask() {
   const open = (kind: Kind) => (e: React.MouseEvent<HTMLElement>) => setPop({ kind, anchor: e.currentTarget });
 
   return createPortal(
-    <div className="pnew-scrim" data-keep-card onClick={() => (title.trim() || notes.trim() ? save() : cancel())}>
+    <div className="pnew-scrim mo-pnew-in" data-keep-card onClick={() => (title.trim() || notes.trim() ? save() : cancel())}>
       <div className="pnew" role="dialog" aria-label="Новая задача" onClick={(e) => e.stopPropagation()}>
         <div className="pnew-body">
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>

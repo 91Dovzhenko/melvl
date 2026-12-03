@@ -76,6 +76,69 @@
 .mo-gaps > .mo-item.mo-out:last-child, .mo-gaps > .mo-item.mo-pre:last-child { margin-bottom: 0; margin-top: calc(-1 * var(--mo-gap, 0px)); }
 .mo-gaps > .mo-item.mo-out:only-child, .mo-gaps > .mo-item.mo-pre:only-child { margin-top: 0; }
 
+/* ───────── 3. Раскрытие и закрытие задачи ─────────
+   Строка вырастает в карточку на своём месте: фон, рамка и тень проявляются (ease), отступы и высота тела — --ease-out,
+   название 14 → 15 (iPhone 16 → 18). Поля (заметки и низ) — opacity и translateY(−3px) → 0, 200 мс +80.
+   Раскрытие 260, закрытие 200 (поля гаснут 100 без задержки); новая по N — 160, поля без задержки.
+   .mo-card-closed — состояние «как строка» (та же высота: Mac 28, iPhone 44); тело — grid 0fr ↔ 1fr. */
+.card-body { display: grid; grid-template-rows: 1fr; min-width: 0; }
+.card-body > .card-body-in { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.card.mo-card-closed {
+  margin-top: 0; margin-bottom: 0; margin-left: -8px; margin-right: -8px; padding: 2px 7px;
+  background-color: rgba(255, 255, 255, 0); border-color: rgba(236, 238, 232, 0); box-shadow: 0 0 0 rgba(21, 23, 26, 0);
+}
+.card.card-phone.mo-card-closed { padding: 9px 7px; }
+.card.mo-card-closed .card-title { font-size: 14px; font-weight: 500; }
+.card.card-phone.mo-card-closed .card-title { font-size: 16px; }
+.card.mo-card-closed .card-body { grid-template-rows: 0fr; margin-top: -6px; }
+.card.mo-card-closed .card-body-in { opacity: 0; transform: translateY(-3px); }
+.card.mo-card-moving .card-body-in { overflow: hidden; }
+/* Раскрытие */
+.card.mo-card-open {
+  transition: background-color var(--dur-card) var(--ease-color), border-color var(--dur-card) var(--ease-color), box-shadow var(--dur-card) var(--ease-color),
+    margin var(--dur-card) var(--ease-out), padding var(--dur-card) var(--ease-out);
+}
+.card.mo-card-open .card-title { transition: font-size var(--dur-card) var(--ease-out); }
+.card.mo-card-open .card-body { transition: grid-template-rows var(--dur-card) var(--ease-out), margin var(--dur-card) var(--ease-out); }
+.card.mo-card-open .card-body-in { transition: opacity 200ms var(--ease-color) 80ms, transform 200ms var(--ease-out) 80ms; }
+.card.mo-card-open.mo-card-fast, .card.mo-card-open.mo-card-fast .card-title, .card.mo-card-open.mo-card-fast .card-body { transition-duration: 160ms; }
+.card.mo-card-open.mo-card-fast .card-body-in { transition-delay: 0ms; }
+/* Закрытие */
+.card.mo-card-close {
+  pointer-events: none;
+  transition: background-color var(--dur-card-out) var(--ease-color), border-color var(--dur-card-out) var(--ease-color), box-shadow var(--dur-card-out) var(--ease-color),
+    margin var(--dur-card-out) var(--ease-out), padding var(--dur-card-out) var(--ease-out);
+}
+.card.mo-card-close .card-title { transition: font-size var(--dur-card-out) var(--ease-out); }
+.card.mo-card-close .card-body { transition: grid-template-rows var(--dur-card-out) var(--ease-out), margin var(--dur-card-out) var(--ease-out); }
+.card.mo-card-close .card-body-in { transition: opacity 100ms var(--ease-color), transform 100ms var(--ease-out); }
+
+/* iPhone, новая задача с «+»: карточка сверху раскрывается так же быстро (160): затемнение и поля проявляются. */
+.pnew-scrim.mo-pnew-in { animation: mo-fade 160ms var(--ease-color); }
+.pnew-scrim.mo-pnew-in .pnew { animation: mo-pnew-in 160ms var(--ease-out); transform-origin: 50% 0; }
+@keyframes mo-pnew-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+
+/* ───────── 4. Переезд между группами (flip.ts) ─────────
+   Строка переехала в другую группу на экране — прежнее место исчезает сразу (соседей двигает FLIP);
+   mo-snap — поставить раскрывающийся элемент в итог без перехода. */
+.mo-item.mo-gone { display: none; }
+.mo-item.mo-snap, .mo-item.mo-snap > .mo-in { transition: none !important; }
+
+/* ───────── 5. Переключатель «По проектам / Списком» (seg.ts) ─────────
+   Белая плашка — отдельный элемент под кнопками; у нажатой кнопки своего фона нет. Вид в покое — как прежде. */
+.seg.mo-seg { position: relative; isolation: isolate; }
+.mo-seg-plate { position: absolute; z-index: -1; top: 4px; left: 4px; height: 28px; border-radius: 9px; background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(21, 23, 26, .12); transition: transform var(--dur-tab) var(--ease-in-out), width var(--dur-tab) var(--ease-in-out); }
+.seg.mo-seg button { position: relative; transition: color var(--dur-tab) var(--ease-color); }
+.seg.mo-seg button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+
+/* ───────── 6. Окна и листы (pop.ts) ─────────
+   Mac: появление — WAAPI в Pop.tsx (точка роста у кнопки). iPhone: лист снизу 380 --ease-drawer, затемнение 380 ease.
+   Уход — копия-призрак (.mo-ghost): ни событий, ни фокуса. */
+.sheet-scrim.mo-sheet-in { animation: mo-fade var(--dur-sheet) var(--ease-color); }
+.sheet-scrim.mo-sheet-in > .sheet { animation: mo-sheet-up var(--dur-sheet) var(--ease-drawer); }
+.mo-ghost { pointer-events: none !important; }
+
 /* ───────── Существующие анимации — на токены (раздел 24, «Существующие анимации») ───────── */
 /* Нижние листы iPhone: translateY(100%) → 0, 380 --ease-drawer; затемнение 380 ease. */
 .wsheet-scrim { animation: mo-fade var(--dur-sheet) var(--ease-color); }
@@ -96,6 +159,8 @@
 
 /* ───────── «Уменьшить движение»: остаются проявление и цвет; без перемещений, масштаба, рисования ───────── */
 @media (prefers-reduced-motion: reduce) {
+  .sheet-scrim.mo-sheet-in > .sheet { animation-name: mo-fade; }
+  .mo-seg-plate { transition: none; }
   /* 1: нажима нет; галочка не рисуется, а проявляется за 150 мс. */
   .cb.mo-live.mo-press { transform: none; }
   .cb .ck path { stroke-dashoffset: 0; opacity: 0; }
@@ -105,6 +170,13 @@
   /* 2: строка гаснет за 150 мс, щель закрывается сразу после; появление — высота сразу, проявление 150. */
   .mo-item, .mo-gaps > .mo-item { transition: grid-template-rows 1ms linear, opacity 150ms var(--ease-color), margin 1ms linear; }
   .mo-item.mo-out, .mo-gaps > .mo-item.mo-out { transition: opacity 150ms var(--ease-color), grid-template-rows 1ms linear 150ms, margin 1ms linear 150ms; }
+
+  /* 3: высота сразу; фон, тень и поля проявляются за 150 мс. */
+  .card.mo-card-open, .card.mo-card-close { transition: background-color 150ms var(--ease-color), border-color 150ms var(--ease-color), box-shadow 150ms var(--ease-color); }
+  .card.mo-card-open .card-title, .card.mo-card-close .card-title, .card.mo-card-open .card-body, .card.mo-card-close .card-body { transition: none; }
+  .card.mo-card-open .card-body-in, .card.mo-card-close .card-body-in { transition: opacity 150ms var(--ease-color); transform: none; }
+  .card.mo-card-closed .card-body-in { transform: none; }
+  .pnew-scrim.mo-pnew-in .pnew { animation-name: mo-fade; }
 
   /* Листы, плашки, поздравление — только проявление. */
   .wsheet { animation-name: mo-fade; }

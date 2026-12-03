@@ -11,6 +11,8 @@ import { Icon, Ring } from '../ui/icons';
 import { useIsPhone } from '../ui/useIsPhone';
 import { BadgeHeader } from './parts';
 import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+import { withoutFlip } from '../lib/motion/flip';
+import { useFadeOnChange, useSegPlate } from '../lib/motion/seg';
 
 const groupKey = (g: { key: string }) => g.key;
 
@@ -22,7 +24,8 @@ export function Today() {
   // Вид хранится в настройках в базе (то же значение, что в Настройках → «Сегодня»): переживает перезапуск
   // и синхронизируется Mac ↔ iPhone (п. 8, 17_ТЗ).
   const flat = store.settings.today_view === 'list';
-  const choose = (v: 'projects' | 'list') => { if (v !== store.settings.today_view) store.patchSettings({ today_view: v }); };
+  // Смена вида — без переезда строк (пункт 5: список проявляется в новом виде).
+  const choose = (v: 'projects' | 'list') => { if (v !== store.settings.today_view) withoutFlip(() => store.patchSettings({ today_view: v })); };
   const groups = todayGroups(store, today, flat);
   const drops = useTaskDrops();
   // Своя дневная группа задачи (19_ТЗ): дневная — где она сейчас; вечерняя — группа её проекта (области, «без проекта»).
@@ -66,6 +69,9 @@ export function Today() {
   // Смена вида «По проектам / Списком» — без этого (пункт 5).
   const groupEntries = usePresence(groups, groupKey, { scope: flat ? 'list' : 'projects' });
   const firstIsNone = groups[0]?.kind === 'none';
+  // Пункт 5: плашка переключателя переезжает, список проявляется в новом виде.
+  const segPlate = useSegPlate(flat ? 'list' : 'projects');
+  const listFade = useFadeOnChange(flat ? 'list' : 'projects');
 
   return (
     <>
@@ -76,7 +82,8 @@ export function Today() {
           <Icon name="when" size={16} color="#8E9289" />
           <span>События календаря — появятся на этапе 3</span>
         </div>
-        <div className="seg" role="group" aria-label="Вид">
+        <div className="seg mo-seg" role="group" aria-label="Вид" ref={segPlate.seg}>
+          <span className="mo-seg-plate" aria-hidden="true" ref={segPlate.plate} />
           <button type="button" aria-pressed={!flat} onClick={() => choose('projects')}>По проектам</button>
           <button type="button" aria-pressed={flat} onClick={() => choose('list')}>Списком</button>
         </div>
@@ -98,10 +105,10 @@ export function Today() {
           <span className="empty-hint">Перенесите задачи из Входящих или проектов либо нажмите {phone ? '«+»' : 'N'}, чтобы создать новую</span>
         </div>
       ) : (
-        <div className="groups mo-gaps">
+        <div className="groups mo-gaps" ref={listFade}>
           {hasDraftTop && !firstIsNone && <TaskList tasks={[]} draftHere />}
           {groupEntries.map(({ key, item: g, exiting, entering }, i) => (
-            <PresenceItem key={key} exiting={exiting} entering={entering}>
+            <PresenceItem key={key} flipKey={'g:' + key} exiting={exiting} entering={entering}>
             <section className={'group' + (targetGroup === g.key ? ' drop-group' : '')}>
               {g.kind === 'project' && g.project && (
                 <div className="group-head">

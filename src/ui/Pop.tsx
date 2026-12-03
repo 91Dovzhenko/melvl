@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './icons';
 import { useIsPhone } from './useIsPhone';
+import { fromKeyboard } from '../lib/motion/input';
+import { popGhost, popIn } from '../lib/motion/pop';
 
 export type Anchor = HTMLElement | { x: number; y: number };
 
@@ -19,6 +21,9 @@ export function Pop({ anchor, onClose, variant = 'dark', width = 280, align = 'a
   const phone = useIsPhone();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Пункт 6: открыто мышью или пальцем — появляется и уходит с анимацией; с клавиатуры — сразу.
+  const [animated] = useState(() => !fromKeyboard());
+  const origin = useRef('50% 0');
 
   // Позиция: под якорем (или над ним, если снизу не помещается), по горизонтали — внутри экрана с полем 8.
   useLayoutEffect(() => {
@@ -42,8 +47,30 @@ export function Pop({ anchor, onClose, variant = 'dark', width = 280, align = 'a
     }
     left = Math.min(Math.max(8, left), vw - w - 8);
     top = Math.min(Math.max(8, top), Math.max(8, vh - h - 8));
+    // Точка роста — у якоря: по горизонтали его середина (в пределах окна), по вертикали — край к якорю.
+    const ax = anchor && 'getBoundingClientRect' in anchor ? (() => { const r = anchor.getBoundingClientRect(); return [(r.left + r.right) / 2, r.top]; })() : [anchor?.x ?? left, anchor?.y ?? top];
+    origin.current = `${Math.min(Math.max(0, ax[0] - left), w)}px ${ax[1] > top + h / 2 ? h + 'px' : '0px'}`;
     setPos({ left, top });
   }, [anchor, phone, align]);
+
+  // Появление Mac — в первом кадре на своём месте.
+  const shown = useRef(false);
+  useLayoutEffect(() => {
+    if (phone || !pos || shown.current || !ref.current) return;
+    shown.current = true;
+    if (animated) popIn(ref.current, origin.current);
+  }, [pos, phone, animated]);
+  // Уход — копией (окно снимает родитель). StrictMode в разработке «снимает» и сразу возвращает — узел при этом в документе.
+  useLayoutEffect(() => {
+    const node = phone ? ref.current?.parentElement : ref.current;
+    if (!node || !animated) return;
+    return () => {
+      queueMicrotask(() => {
+        if (node.isConnected || (!phone && !shown.current)) return;
+        popGhost(node, phone);
+      });
+    };
+  }, [phone, animated]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
@@ -67,7 +94,7 @@ export function Pop({ anchor, onClose, variant = 'dark', width = 280, align = 'a
 
   if (phone) {
     return createPortal(
-      <div className="sheet-scrim" data-keep-card onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <div className={'sheet-scrim' + (animated ? ' mo-sheet-in' : '')} data-keep-card onClick={(e) => { e.stopPropagation(); onClose(); }}>
         <div className="sheet" ref={ref} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
           <span className="sheet-handle" aria-hidden="true" />
           {title && <div className="sheet-title">{title}</div>}

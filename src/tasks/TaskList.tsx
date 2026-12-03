@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '../ui/icons';
 import { useStore, useToday } from '../lib/store';
 import { addDays, dueChip, fmtMin, shortDate } from '../lib/dates';
@@ -14,7 +14,7 @@ import { hasLink, LinkText } from '../ui/LinkText';
 import { isNewTask } from '../lib/newTasks';
 import { useDndList, useDragSource, type ListSpec } from './dnd';
 import { useTaskToggle } from '../growth/Moments';
-import { isLive, touchLive } from '../lib/motion';
+import { fromKeyboard, isLive, reducedMotion, touchLive } from '../lib/motion';
 import { PresenceItem, usePresence } from '../lib/motion/usePresence';
 import { useLocation } from 'react-router-dom';
 
@@ -43,47 +43,75 @@ export function TaskList({ tasks, mode = {}, draftHere = false, drag }: { tasks:
   const d = drag ?? noDrag;
   const dnd = useDndList(d.id, { kind: 'task', ids: tasks.map((t) => t.id), resolve: d.resolve, drop: d.drop }, !!drag && !phoneLayout);
   const { pathname } = useLocation();
+  // Пункт 4: строка сменила список — переезд (подсветка); без перетаскивания — свой id.
+  const ownId = useId();
+  const listId = d.id || ownId;
   // На iPhone новая задача — карточкой сверху экрана (PhoneNewTask), не в списке.
   if (phoneLayout) draftHere = false;
   const draftAfter = ed.draft?.afterId ?? null;
   const draftInList = !!ed.draft && !phoneLayout && (draftHere || tasks.some((t) => t.id === draftAfter));
-  // Новая задача из карточки в списке: карточка сама становится строкой (пункт 3) — без раскрытия по пункту 2.
-  const hadDraft = useRef(false);
-  const noEnter = hadDraft.current && !draftInList && ed.selectedId ? new Set([ed.selectedId]) : undefined;
-  hadDraft.current = draftInList;
+  const draftId = draftInList ? (ed.draft!.fields.id as string) : null;
   // Пока тянут: исходной строки нет, на месте — плашка.
-  const shown = dnd.hidden ? tasks.filter((t) => t.id !== dnd.hidden) : tasks;
+  const base = dnd.hidden ? tasks.filter((t) => t.id !== dnd.hidden) : tasks;
+  // Пункт 3: карточка новой задачи — элемент списка с id будущей задачи. После сохранения на её месте та же
+  // задача — карточка сворачивается в строку без подмены; пустую новую — карточка уходит по пункту 2.
+  const draftKeys = useRef(new Set<string>());
+  let shown = base;
+  if (draftId) {
+    draftKeys.current.add(draftId);
+    const pseudo = { ...ed.draft!.fields, id: draftId } as Task;
+    const at = draftAfter === null ? base.length : base.findIndex((t) => t.id === draftAfter) + 1;
+    shown = [...base.slice(0, at), pseudo, ...base.slice(at)];
+  }
   // Пункт 2: ушедшая от моего действия строка доигрывает уход на своём месте; заход в раздел и перетаскивание — сразу.
-  const entries = usePresence(shown, taskKey, { scope: pathname + '|' + d.id, instant: dnd.hidden !== null, noEnter });
+  const entries = usePresence(shown, taskKey, { scope: pathname + '|' + d.id, instant: dnd.hidden !== null, noEnter: draftKeys.current, force: draftKeys.current });
   // Задача ушла из раскрытой карточки (удалить, перенести — карточка закрывается тем же действием):
   // уходит сама карточка, без подмены на строку.
   const exitCards = useRef(new Set<string>());
-  const prevEditing = useRef(ed.editingId);
-  for (const e of entries) if (e.exiting && e.key === prevEditing.current) exitCards.current.add(e.key);
+  const prevOpen = useRef<string | null>(null);
+  const openKey = draftId ?? ed.editingId;
+  for (const e of entries) if (e.exiting && e.key === prevOpen.current) exitCards.current.add(e.key);
   for (const k of [...exitCards.current]) if (!entries.some((e) => e.exiting && e.key === k)) exitCards.current.delete(k);
-  prevEditing.current = ed.editingId;
+  // Карточка закрылась, задача осталась в списке: ~200 мс карточка сворачивается, потом на её месте строка.
+  const closing = useClosing(prevOpen.current !== openKey && prevOpen.current && entries.some((e) => !e.exiting && e.key === prevOpen.current) ? prevOpen.current : null, openKey);
+  prevOpen.current = openKey;
   const items: React.ReactNode[] = [];
-  if (ed.draft && draftHere && draftAfter === null && tasks.length === 0) items.push(<TaskCard key="draft" />);
-  const lastLive = entries.reduce((n, e, i) => (e.exiting ? n : i), -1);
   let i = 0;
-  entries.forEach((e, at) => {
+  for (const e of entries) {
     const t = e.item;
-    if (!e.exiting && dnd.slot === i) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
-    items.push(
-      <PresenceItem key={e.key} exiting={e.exiting} entering={e.entering}>
-        {(ed.editingId === t.id && !e.exiting) || (e.exiting && exitCards.current.has(e.key)) ? <TaskCard task={t} /> : <TaskRow task={t} mode={mode} dragList={drag && !e.exiting ? d.id : undefined} />}
-      </PresenceItem>,
-    );
-    if (e.exiting) return;
-    if (ed.draft && draftAfter === t.id && !phoneLayout) items.push(<TaskCard key="draft" />);
-    if (ed.draft && draftHere && draftAfter === null && at === lastLive) items.push(<TaskCard key="draft" />);
-    i++;
-  });
+    const isDraft = e.key === draftId;
+    if (!e.exiting && !isDraft && dnd.slot === i) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
+    let body: React.ReactNode;
+    if (isDraft) body = <TaskCard openMotion="fast" />;
+    else if (e.exiting && (exitCards.current.has(e.key) || draftKeys.current.has(e.key) && !tasks.some((x) => x.id === e.key))) body = <TaskCard task={t} phase="frozen" />;
+    else if (!e.exiting && ed.editingId === t.id) body = <TaskCard task={t} openMotion={closing.has(t.id) ? 'none' : fromKeyboard() ? 'none' : 'normal'} />;
+    else if (!e.exiting && closing.has(t.id)) body = <TaskCard task={t} phase="closing" />;
+    else body = <TaskRow task={t} mode={mode} dragList={drag && !e.exiting ? d.id : undefined} />;
+    items.push(<PresenceItem key={e.key} flipKey={e.key} exiting={e.exiting} entering={e.entering}>{body}</PresenceItem>);
+    if (!e.exiting && !isDraft) i++;
+  }
   if (dnd.slot !== null && dnd.slot >= shown.length) items.push(<div key="dnd-slot" className="dnd-slot" data-dnd-slot aria-hidden="true" />);
-  return <div className="task-list" ref={dnd.ref as React.RefObject<HTMLDivElement>} data-dnd-list={drag ? d.id : undefined}>{items}</div>;
+  return <div className="task-list" ref={dnd.ref as React.RefObject<HTMLDivElement>} data-dnd-list={drag ? d.id : undefined} data-flip-list={listId}>{items}</div>;
 }
 
 const taskKey = (t: Task) => t.id;
+
+/** Ключи карточек, которые сейчас сворачиваются в строку (пункт 3). started — закрылась в этом кадре. */
+function useClosing(started: string | null, openKey: string | null): ReadonlySet<string> {
+  const [, rerender] = useState(0);
+  const set = useRef(new Map<string, number>());
+  if (started && !set.current.has(started)) set.current.set(started, 0);
+  // Снова открыли, пока сворачивалась, — карточка остаётся открытой.
+  if (openKey && set.current.has(openKey)) { window.clearTimeout(set.current.get(openKey)); set.current.delete(openKey); }
+  useEffect(() => {
+    for (const [key, id] of set.current) {
+      if (id) continue;
+      set.current.set(key, window.setTimeout(() => { set.current.delete(key); rerender((x) => x + 1); }, (reducedMotion() ? 150 : 200) + 20));
+    }
+  });
+  useEffect(() => () => { for (const id of set.current.values()) window.clearTimeout(id); }, []);
+  return new Set(set.current.keys());
+}
 
 function Checkbox({ task, size }: { task: Task; size: 'mac' | 'phone' }) {
   if (task.is_template) {
@@ -289,8 +317,33 @@ function autosize(el: HTMLTextAreaElement | null) {
 }
 
 /** Раскрытая карточка: та же задача на месте строки, или новая (task не задан). */
-export function TaskCard({ task }: { task?: Task }) {
+export type CardPhase = 'open' | 'closing' | 'frozen';
+
+/**
+ * phase: open — обычная карточка; closing — сворачивается в строку (пункт 3), frozen — уходит вместе со строкой (пункт 2).
+ * В closing и frozen карточка ни на что не реагирует и ничего не сохраняет — всё уже сохранено при закрытии.
+ * openMotion — как раскрыться при появлении: none (с клавиатуры, Enter), normal (клик), fast (новая по N / Пробелу).
+ */
+export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?: Task; phase?: CardPhase; openMotion?: 'none' | 'normal' | 'fast' }) {
   const store = useStore();
+  const live = useRef(phase === 'open');
+  live.current = phase === 'open';
+  // Пункт 3: классы движения — в состоянии, чтобы React не стирал их при перерисовке.
+  const [motionCls, setMotionCls] = useState(() => (openMotion !== 'none' ? 'mo-card-closed' : ''));
+  useLayoutEffect(() => {
+    if (openMotion === 'none' || !ref.current) return;
+    // Состояние «как строка» уже посчитано браузером (чтение размера) — дальше переход к карточке.
+    void ref.current.offsetHeight;
+    setMotionCls('mo-card-open mo-card-moving' + (openMotion === 'fast' ? ' mo-card-fast' : ''));
+    const t = window.setTimeout(() => setMotionCls(''), (openMotion === 'fast' ? 160 : 280) + 40);
+    return () => window.clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Сворачивается: фокус из полей уходит сразу (клавиатура iPhone закрывается вместе с карточкой).
+  useEffect(() => {
+    if (phase === 'open') return;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && ref.current?.contains(a)) a.blur();
+  }, [phase]);
   const ed = useEditing();
   const act = useTaskActions();
   const today = useToday();
@@ -317,13 +370,14 @@ export function TaskCard({ task }: { task?: Task }) {
   }, [task?.id]);
   // Открыли новую задачу — её точка в «Сегодня» гаснет (п. 9, 17_ТЗ).
   useEffect(() => {
-    if (task && isNewTask(task, today, store.settings.today_ack_at)) store.patch('tasks', task.id, { new_seen_at: new Date().toISOString() });
+    if (task && phase === 'open' && isNewTask(task, today, store.settings.today_ack_at)) store.patch('tasks', task.id, { new_seen_at: new Date().toISOString() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id]);
   state.current = { title, notes };
   const fields = task ?? (ed.draft?.fields as Partial<Task> | undefined) ?? {};
 
   const commit = () => {
+    if (!live.current) return;
     const { title: t, notes: n } = state.current;
     if (task) {
       const changes: Partial<Task> = {};
@@ -361,10 +415,11 @@ export function TaskCard({ task }: { task?: Task }) {
   // Esc / клик вне карточки — закрыть и сохранить.
   useEffect(() => {
     const onDown = (e: MouseEvent | TouchEvent) => {
+      if (!live.current) return;
       const target = e.target as HTMLElement;
       if (ref.current && !ref.current.contains(target) && !target.closest('[data-keep-card]')) commitRef.current();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); commitRef.current(); } };
+    const onKey = (e: KeyboardEvent) => { if (live.current && e.key === 'Escape') { e.preventDefault(); commitRef.current(); } };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
     document.addEventListener('keydown', onKey);
@@ -443,7 +498,8 @@ export function TaskCard({ task }: { task?: Task }) {
   if (!fields.project_id) unset.push({ key: 'proj', icon: 'project', label: 'Переместить в проект' });
 
   return (
-    <div className={'card' + (phone ? ' card-phone' : '')} ref={ref} data-card-id={task?.id}>
+    <div className={'card' + (phone ? ' card-phone' : '') + (phase === 'closing' ? ' mo-card-close mo-card-closed mo-card-moving' : motionCls ? ' ' + motionCls : '')}
+      ref={ref} data-card-id={phase === 'open' ? task?.id : undefined} inert={phase !== 'open' || undefined}>
       <div className="card-head">
         {task ? <Checkbox task={task} size={phone ? 'phone' : 'mac'} /> : <span className={'cb' + (phone ? ' cb-phone' : '')} aria-hidden="true" />}
         <textarea ref={titleRef} className="card-title" rows={1} value={title} placeholder="Новая задача"
@@ -455,6 +511,7 @@ export function TaskCard({ task }: { task?: Task }) {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commitRef.current(); }
           }} />
       </div>
+      <div className="card-body"><div className="card-body-in">
       {/* Заметка с адресом — ссылками; клик по тексту — правка (п. 6, 17_ТЗ). */}
       {!notesEdit && hasLink(notes) ? (
         <div className="card-notes notes-view" role="button" tabIndex={0} aria-label="Заметки — изменить"
@@ -494,6 +551,7 @@ export function TaskCard({ task }: { task?: Task }) {
       {noSkillChip && phone && (
         <p className="no-skill-note">В проекте навык «{inheritedSkill!.name}», но эта задача — без навыка: часов не даёт.</p>
       )}
+      </div></div>
       {pop?.kind === 'when' && (
         <WhenPicker anchor={pop.anchor} onClose={closePop} onPick={set}
           value={{ when_date: fields.when_date ?? null, when_evening: !!fields.when_evening, someday: !!fields.someday }} />
