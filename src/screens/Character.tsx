@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sheetOut, useGhostExit } from '../lib/motion/pop';
 import { Link } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
 import { badgeOn, characterStats, questCards, type CharacterStats, type QuestCard, type SkillStat } from '../lib/growth/growth';
@@ -503,8 +504,11 @@ export function BottomSheet({ label, onClose, children }: { label: string; onClo
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // Уход листа — копией вниз (240, --ease-drawer), затемнение гаснет (34_ТЗ, перенесено из шага 1).
+  const scrim = useRef<HTMLDivElement>(null);
+  useGhostExit(scrim, sheetOut('.wsheet'));
   return (
-    <div className="wsheet-scrim" onClick={onClose}>
+    <div className="wsheet-scrim" onClick={onClose} ref={scrim}>
       <div className="wsheet" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => { start.current = e.touches[0].clientY; }}
         onTouchEnd={(e) => { if (start.current !== null && e.changedTouches[0].clientY - start.current > 60) onClose(); start.current = null; }}>

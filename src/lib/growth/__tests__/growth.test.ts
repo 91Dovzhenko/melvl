@@ -435,3 +435,50 @@ test('Без навыка · часы квеста считаются по вс�
   assert.equal(q.minutes, 90);
   assert.deepEqual(q.skills, [{ id: 's3', minutes: 30 }]);
 });
+
+// ───────────── Рост с прошлого захода в «Персонаж» (34_ТЗ, тест в) ─────────────
+
+import { growthSinceSeen } from '../growth.ts';
+import { levelInfo, minutesForLevel } from '../levels.ts';
+
+test('Рост с захода · вырос уровень навыка — «было → стало» по часам, уровню и полоске', () => {
+  const l2 = minutesForLevel('skill', 2);
+  const tasks = [
+    done('a', '2026-11-10', l2 - 30, 's1', null, '09:00'), // до захода: чуть меньше уровня 2
+    done('b', '2026-11-12', 60, 's1', null, '12:00'),      // после захода: перешёл на уровень 2
+  ];
+  const steps = growthSinceSeen(g(tasks), at('2026-11-11'));
+  const s1 = steps.find((x) => x.kind === 'skill' && x.id === 's1')!;
+  assert.ok(s1);
+  assert.deepEqual(s1.from, { minutes: l2 - 30, level: 1, progress: levelInfo('skill', l2 - 30).progress });
+  assert.deepEqual(s1.to, { minutes: l2 + 30, level: 2, progress: levelInfo('skill', l2 + 30).progress });
+  assert.ok(s1.from.progress > 0.8 && s1.to.progress < 0.2); // почти полная → почти пустая
+});
+
+test('Рост с захода · часы прибавились, а уровень нет — не попадает; не заходили — пусто', () => {
+  const tasks = [done('a', '2026-11-10', 30, 's2', null, '09:00'), done('b', '2026-11-12', 30, 's2', null, '12:00')];
+  assert.deepEqual(growthSinceSeen(g(tasks), at('2026-11-11')), []);
+  assert.deepEqual(growthSinceSeen(g(tasks), null), []);
+});
+
+test('Рост с захода · ветка выросла вместе с навыком — ветка первой, порядок как в дереве', () => {
+  const lb = minutesForLevel('branch', 2);
+  const ls = minutesForLevel('skill', 2);
+  const big = Math.max(lb, ls);
+  const tasks = [
+    done('p', '2026-11-12', big, 's3', null, '12:00'), // Профессия: Продукт
+    done('c', '2026-11-12', big, 's5', null, '12:00'), // Креатор: Съёмка
+  ];
+  const keys = growthSinceSeen(g(tasks), at('2026-11-11')).map((x) => x.kind + ':' + x.id);
+  // Внутри ветки — сначала ветка, потом её навыки.
+  for (const [b, s] of [['branch:creator', 'skill:s5'], ['branch:profession', 'skill:s3']]) {
+    assert.ok(keys.includes(b) && keys.includes(s));
+    assert.ok(keys.indexOf(b) < keys.indexOf(s));
+  }
+});
+
+test('Рост с захода · тихий пересчёт старой задачи (как у точки) — не рост', () => {
+  const l2 = minutesForLevel('skill', 2);
+  const tasks = [done('a', '2026-11-10', l2 + 10, 's1', null, '09:00')]; // уровень 2 был уже до захода
+  assert.deepEqual(growthSinceSeen(g(tasks), at('2026-11-11')), []);
+});

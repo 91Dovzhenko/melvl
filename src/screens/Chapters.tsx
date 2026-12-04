@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigationType, useParams } from 'react-router-dom';
 import { useGrowthData, useToday } from '../lib/store';
 import { chapterArchive, chapterSummary } from '../lib/growth/growth';
 import { branchName, daysText, fmtH } from '../lib/growth/format';
@@ -117,13 +117,15 @@ export function ChapterScreen() {
   const today = useToday();
   const s = useMemo(() => chapterSummary(data, n, today), [data, n, today]);
   const phone = useIsPhone();
+  // Пункт 11: сводка собирается, когда я открыл главу из «Глав» (или стрелкой); загрузка и «назад» — стоит.
+  const navType = useNavigationType();
   if (!s || !s.bounds.closed) return <Navigate to="/chapters" replace />;
   const next = chapterSummary(data, n + 1, today);
   if (phone) {
     return (
       <div className="chapters-page">
         <div className="pch-open"><h1 className="phone-h1">Глава {n}</h1><span>{chapterSub(s)}</span></div>
-        <ChapterSummaryView s={s} framed={false} />
+        <ChapterSummaryView s={s} framed={false} intro={navType === 'PUSH'} />
       </div>
     );
   }
@@ -139,7 +141,7 @@ export function ChapterScreen() {
             : <span className="nav2 off" aria-disabled="true">Глава {n + 1} · идёт<Icon name="chevronRight" size={12} color="#BFC3BA" width={2.4} /></span>)}
         </div>
       </div>
-      <ChapterSummaryView s={s} framed={false} />
+      <ChapterSummaryView s={s} framed={false} intro={navType === 'PUSH'} />
     </div>
   );
 }

@@ -873,6 +873,12 @@ a.pill-mini:hover { background: var(--chip-hover); }
 .moment-hours .m-chip { height: 26px; border-radius: 999px; background: var(--accent); color: var(--text); padding: 0 10px 0 8px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; }
 .m-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); opacity: .6; animation: m-timer linear forwards; }
 @keyframes m-timer { from { width: 100%; } to { width: 0; } }
+/* Полоска навыка в плашках (33_ТЗ, к сборке 34): «+часы» — «ур. N» и 56 × 4 (iPhone — только 32 × 4); уровень — 120 × 4. */
+.m-swap { display: flex; align-items: center; gap: 12px; }
+.moment-hours .m-reopened { position: absolute; left: 16px; color: #FFFFFF; }
+.m-sk { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--on-dark); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-sk .tr { width: 56px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.m-sk .tr i { display: block; height: 100%; border-radius: 2px; background: var(--accent-dark); }
 .moment-undo { border-radius: 16px; padding: 0 18px; height: 50px; display: flex; align-items: center; gap: 10px; box-shadow: 0 16px 36px rgba(21, 23, 26, .26); white-space: nowrap; }
 .moment-undo .m-text { font-size: 14px; font-weight: 600; }
 .moment-undo .m-sub { font-size: 14px; font-weight: 600; color: var(--on-dark); }
@@ -1379,6 +1385,7 @@ a.nav2:hover { background: var(--chip-hover); }
   .moment-undo .m-sub { font-size: 13px; }
   .moment .m-btn { height: 40px; font-size: 15px; border-radius: 12px; }
   .moment-hours .m-btn { margin-left: auto; }
+  .moment-hours .m-swap { gap: 10px; }
 }
 .pch-cur { background: var(--accent-bg); border: 1px solid var(--accent-bg-line); border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .pch-cur .t { display: flex; align-items: baseline; gap: 8px; }

@@ -3,6 +3,7 @@
 // Открыто с клавиатуры (⌘S и т. п.) — без анимации, и закрывается так же.
 // Окно снимает с экрана родитель (условный рендер), поэтому уход играет «призрак» — копия окна в том же месте,
 // без событий и вне дерева доступности; оригинал уже удалён, фокус и клавиши работают сразу.
+import { useLayoutEffect, useRef } from 'react';
 import { reducedMotion } from './reduced.ts';
 import { DUR, EASE } from './tokens.ts';
 
@@ -14,30 +15,55 @@ export function popIn(el: HTMLElement, origin: string) {
   el.style.transformOrigin = origin;
 }
 
-/** Уход: копия окна гаснет на месте. sheet — нижний лист iPhone (el — затемнение с листом внутри). */
-export function popGhost(el: HTMLElement, sheet: boolean) {
+/** Уход «призраком»: копия el на том же месте играет anim(ghost) и удаляется. Оригинал уже снят родителем. */
+export function ghostOut(el: HTMLElement, anim: (ghost: HTMLElement, reduced: boolean) => Animation) {
   const reduced = reducedMotion();
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.classList.add('mo-ghost');
   ghost.removeAttribute('role');
+  ghost.removeAttribute('aria-modal');
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
   ghost.style.pointerEvents = 'none';
-  // Прокрутка внутри листа — как была.
-  const src = sheet ? el.querySelector<HTMLElement>('.sheet') : null;
   document.body.appendChild(ghost);
-  const dst = sheet ? ghost.querySelector<HTMLElement>('.sheet') : null;
-  if (src && dst) dst.scrollTop = src.scrollTop;
-  let anim: Animation;
-  if (sheet) {
-    const d = reduced ? 150 : DUR.sheetOut;
-    anim = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: EASE.color, fill: 'forwards' });
-    if (dst && !reduced) dst.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: d, easing: EASE.drawer, fill: 'forwards' });
-  } else {
-    anim = ghost.animate(reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.99)' }],
-      { duration: reduced ? 150 : DUR.popOut, easing: reduced ? EASE.color : EASE.out, fill: 'forwards' });
-  }
+  const a = anim(ghost, reduced);
   const done = () => ghost.remove();
-  anim.finished.then(done, done);
-  window.setTimeout(done, 600); // на случай, если анимация не доиграет (вкладка в фоне)
+  a.finished.then(done, done);
+  window.setTimeout(done, 800); // на случай, если анимация не доиграет (вкладка в фоне)
 }
+
+/**
+ * Уход компонента, которого снимает родитель (условный рендер): при размонтировании — призрак.
+ * StrictMode в разработке «снимает» и сразу возвращает — узел при этом остаётся в документе, призрака нет.
+ */
+export function useGhostExit(ref: React.RefObject<HTMLElement | null>, anim: (ghost: HTMLElement, reduced: boolean) => Animation, enabled = true) {
+  const play = useRef(anim);
+  play.current = anim;
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || !enabled) return;
+    return () => { queueMicrotask(() => { if (!node.isConnected) ghostOut(node, (g, r) => play.current(g, r)); }); };
+  }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Нижний лист iPhone уходит вниз: затемнение гаснет, лист съезжает (240, --ease-drawer). sheetSel — лист внутри затемнения. */
+export const sheetOut = (sheetSel: string) => (ghost: HTMLElement, reduced: boolean): Animation => {
+  const d = reduced ? 150 : DUR.sheetOut;
+  const sheet = ghost.querySelector<HTMLElement>(sheetSel);
+  if (sheet && !reduced) sheet.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: d, easing: EASE.drawer, fill: 'forwards' });
+  return ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: d, easing: EASE.color, fill: 'forwards' });
+};
+
+/** Окно Mac гаснет на месте (120, scale .99). */
+export const popOut = (ghost: HTMLElement, reduced: boolean): Animation =>
+  ghost.animate(reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.99)' }],
+    { duration: reduced ? 150 : DUR.popOut, easing: reduced ? EASE.color : EASE.out, fill: 'forwards' });
+
+/** Плашка момента уходит вниз (200, обратное появлению: 10 px и scale .97). Сдвиг — отдельными translate/scale поверх своего transform. */
+export const momentOut = (ghost: HTMLElement, reduced: boolean): Animation =>
+  ghost.animate(reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, translate: '0 0', scale: '1' }, { opacity: 0, translate: '0 10px', scale: '0.97' }],
+    { duration: reduced ? 150 : 200, easing: reduced ? EASE.color : EASE.out, fill: 'forwards' });
+
+/** Поздравление (пункт 11): всё вместе гаснет за 160 мс ease, без обратной очереди. */
+export const fadeOut = (ghost: HTMLElement): Animation =>
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.modalOut, easing: EASE.color, fill: 'forwards' });

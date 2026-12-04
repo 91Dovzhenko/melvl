@@ -138,6 +138,9 @@
 .sheet-scrim.mo-sheet-in { animation: mo-fade var(--dur-sheet) var(--ease-color); }
 .sheet-scrim.mo-sheet-in > .sheet { animation: mo-sheet-up var(--dur-sheet) var(--ease-drawer); }
 .mo-ghost { pointer-events: none !important; }
+/* Копия не повторяет своё появление (и таймер плашки): уход играет WAAPI. */
+.mo-ghost, .mo-ghost * { animation: none !important; }
+.mo-ghost .m-timer { visibility: hidden; }
 
 /* ───────── 7. Цифры (numbers.tsx — Num) ─────────
    Только на время смены: изменившийся знак — старый уезжает вверх (−55 %, 256 мс), новый приходит снизу (55 % → 0, 320 мс),
@@ -153,6 +156,12 @@
 @keyframes mo-d-out { from { transform: none; opacity: 1; filter: none; } to { transform: translateY(-55%); opacity: 0; filter: blur(2px); } }
 @keyframes mo-d-grow { from { max-width: 0; } to { max-width: 1em; } }
 @keyframes mo-d-gone { from { max-width: 1em; } to { max-width: 0; } }
+/* Пружина уровня (пункты 10–12, growth.tsx — Roll): новый знак 60 % → 0 по --ease-spring 620 мс, старый −60 %; старт --dd. */
+.mo-spr .mo-ds-n { animation: mo-d-in-spr var(--dur-spring) var(--ease-spring) var(--dd, 0ms) both; }
+.mo-spr .mo-ds-o { animation: mo-d-out-spr calc(var(--dur-num) * 0.8) var(--ease-out) var(--dd, 0ms) both; }
+.mo-spr .mo-ds-grow, .mo-spr .mo-ds-gone { animation-delay: var(--dd, 0ms); }
+@keyframes mo-d-in-spr { from { transform: translateY(60%); opacity: 0; filter: blur(2px); } 35% { opacity: 1; filter: none; } to { transform: none; opacity: 1; filter: none; } }
+@keyframes mo-d-out-spr { from { transform: none; opacity: 1; filter: none; } to { transform: translateY(-60%); opacity: 0; filter: blur(2px); } }
 
 /* ───────── Существующие анимации — на токены (раздел 24, «Существующие анимации») ───────── */
 /* Нижние листы iPhone: translateY(100%) → 0, 380 --ease-drawer; затемнение 380 ease. */
@@ -169,14 +178,22 @@
   @keyframes mo-moment-in-phone { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
 }
 
+/* 9. «+часы»: отмена — содержимое гаснет с размытием 2 px за 160 мс, «Задача снова открыта» на его месте. */
+.m-swap { transition: opacity 160ms var(--ease-color), filter 160ms var(--ease-color); }
+.m-swap.hide { opacity: 0; filter: blur(2px); }
+.m-reopened { animation: mo-fade 160ms var(--ease-color); }
+
 /* Поздравление: затемнение 250 ease. */
-.congrats { animation: mo-fade 250ms var(--ease-color); }
+.congrats, .pcongrats { animation: mo-fade 250ms var(--ease-color); }
 
 /* ───────── «Уменьшить движение»: остаются проявление и цвет; без перемещений, масштаба, рисования ───────── */
 @media (prefers-reduced-motion: reduce) {
   .mo-ds-n { animation-name: mo-fade; }
   .mo-ds-o { animation-name: mo-fade; animation-direction: reverse; }
-  .mo-ds-grow, .mo-ds-gone { animation-duration: 1ms; }
+  .mo-ds-grow, .mo-ds-gone, .mo-spr .mo-ds-grow, .mo-spr .mo-ds-gone { animation-duration: 1ms; }
+  .mo-spr .mo-ds-n { animation-name: mo-fade; animation-timing-function: var(--ease-color); animation-duration: 200ms; }
+  .mo-spr .mo-ds-o { animation-name: mo-fade; animation-direction: reverse; animation-timing-function: var(--ease-color); animation-duration: 200ms; }
+  .m-swap.hide { filter: none; }
   .sheet-scrim.mo-sheet-in > .sheet { animation-name: mo-fade; }
   .mo-seg-plate { transition: none; }
   /* 1: нажима нет; галочка не рисуется, а проявляется за 150 мс. */

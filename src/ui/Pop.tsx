@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './icons';
 import { useIsPhone } from './useIsPhone';
 import { fromKeyboard } from '../lib/motion/input';
-import { popGhost, popIn } from '../lib/motion/pop';
+import { popIn, popOut, sheetOut, useGhostExit } from '../lib/motion/pop';
 
 export type Anchor = HTMLElement | { x: number; y: number };
 
@@ -60,17 +60,10 @@ export function Pop({ anchor, onClose, variant = 'dark', width = 280, align = 'a
     shown.current = true;
     if (animated) popIn(ref.current, origin.current);
   }, [pos, phone, animated]);
-  // Уход — копией (окно снимает родитель). StrictMode в разработке «снимает» и сразу возвращает — узел при этом в документе.
-  useLayoutEffect(() => {
-    const node = phone ? ref.current?.parentElement : ref.current;
-    if (!node || !animated) return;
-    return () => {
-      queueMicrotask(() => {
-        if (node.isConnected || (!phone && !shown.current)) return;
-        popGhost(node, phone);
-      });
-    };
-  }, [phone, animated]);
+  // Уход — копией (окно снимает родитель): Mac — гаснет на месте, iPhone — лист уезжает вниз.
+  const exitRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => { exitRef.current = phone ? ref.current?.parentElement ?? null : ref.current; });
+  useGhostExit(exitRef, (g, r) => (phone ? sheetOut('.sheet')(g, r) : popOut(g, r)), animated);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };

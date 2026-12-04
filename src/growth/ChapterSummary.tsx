@@ -5,6 +5,8 @@ import { type ChapterMoment, type ChapterProjectRow, type ChapterSummary as Summ
 import { branchName, daysText, fmtH } from '../lib/growth/format';
 import { parseISO, shortDate } from '../lib/dates';
 import { useIsPhone } from '../ui/useIsPhone';
+import { useLayoutEffect, useRef } from 'react';
+import { barFrom, countUp, parseHM, riseIn } from '../lib/motion/growth';
 
 const MONTHS = ['янв.', 'февр.', 'марта', 'апр.', 'мая', 'июня', 'июля', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 
@@ -67,9 +69,34 @@ const MOMENT_ICON: Record<ChapterMoment['kind'], string> = {
 const idleText = (i: IdleMark) =>
   i.kind === 'none' ? '—' : i.kind === 'days' ? `${i.days} дн.` : i.secondInRow ? 'вся глава · 2-я подряд' : 'вся глава';
 
-export function ChapterSummaryView({ s, framed }: { s: Summary; framed: boolean }) {
+/** Строки навыков: старт 280 + шаг, который сжимается (пункт 11). */
+const ROW_AT = [0, 45, 80, 105, 125, 140];
+
+/**
+ * Пункт 11: сводка собирается — плитки цифр 200 / 240 / 280, строки навыков 280 + 0 / 45 / 80 / 105 / 125 / 140,
+ * часы строк набегают один раз (800, со старта 320), полоски «до след.» scaleX 0 → 1 (450, 380 + 60·i).
+ */
+function summaryIntro(root: HTMLElement, phone: boolean) {
+  const stats = root.querySelectorAll(phone ? '.psum-stats > div' : '.sum-stat');
+  stats.forEach((el, i) => riseIn(el, 200 + 40 * i));
+  const rows = [...root.querySelectorAll<HTMLElement>(phone ? '.psk' : '.sum-skills > .sum-row:not(.head)')];
+  rows.forEach((el, i) => riseIn(el, 280 + ROW_AT[Math.min(i, ROW_AT.length - 1)]));
+  const stop: (() => void)[] = [];
+  for (const el of rows.map((r) => r.querySelector<HTMLElement>(phone ? '.h' : '.r.strong'))) {
+    const to = el && parseHM(el.textContent);
+    if (el && to !== null) stop.push(countUp(el, 0, to, (n) => '+' + fmtH(n), 320));
+  }
+  rows.map((r) => r.querySelector<HTMLElement>('.bar > span')).filter(Boolean).forEach((el, i) => barFrom(el, 0, 1, 380 + 60 * i));
+  return () => stop.forEach((f) => f());
+}
+
+export function ChapterSummaryView({ s, framed, intro = false }: { s: Summary; framed: boolean; intro?: boolean }) {
   const store = useStore();
   const phone = useIsPhone();
+  const root = useRef<HTMLElement>(null);
+  // Постановка — один раз при показе (поздравление или переход из «Глав»); дальше сводка стоит.
+  useLayoutEffect(() => (intro && root.current ? summaryIntro(root.current, phone) : undefined),
+    [s.bounds.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const skillName = (id: string) => store.skills.find((x) => x.id === id)?.name ?? 'Навык удалён';
   const projectName = (id: string) => store.projects.find((x) => x.id === id)?.name || 'Новый проект';
   const first = !s.prev;
@@ -97,10 +124,10 @@ export function ChapterSummaryView({ s, framed }: { s: Summary; framed: boolean 
     { title: 'Проекты', g: s.projects },
   ].filter((x) => x.g.rows.length > 0);
 
-  if (phone) return <PhoneSummary s={s} framed={framed} stats={stats} groups={groups} skillName={skillName} projectName={projectName} momentText={momentText} />;
+  if (phone) return <PhoneSummary root={root} s={s} framed={framed} stats={stats} groups={groups} skillName={skillName} projectName={projectName} momentText={momentText} />;
 
   return (
-    <section className={'sum' + (framed ? ' framed' : '')} aria-label="Сводка главы">
+    <section className={'sum' + (framed ? ' framed' : '')} aria-label="Сводка главы" ref={root}>
       <div className="sum-top">
         {framed && (
           <div className="sum-head"><h2>Глава {s.bounds.n}</h2><span>{chapterSub(s)}</span></div>
@@ -117,7 +144,7 @@ export function ChapterSummaryView({ s, framed }: { s: Summary; framed: boolean 
       </div>
 
       <div className="sum-grid">
-        <div className="sum-col">
+        <div className="sum-col sum-skills">
           <h3>Навыки <span>· было → стало</span></h3>
           <div className="sum-row head"><span /><span>Навык</span><span>Ветка</span><span>Уровень</span><span className="r">За главу</span><span>До след.</span><span>Без роста</span></div>
           {s.skills.map((k) => (
@@ -210,12 +237,12 @@ function ProjectRow({ r, name }: { r: ChapterProjectRow; name: string }) {
 type StatRow = { label: string; value: string; a: string; b?: string; c?: string };
 
 /** iPhone: сводка строками, без таблиц (Спецификация, раздел 15). */
-function PhoneSummary({ s, framed, stats, groups, skillName, projectName, momentText }: {
-  s: Summary; framed: boolean; stats: StatRow[]; groups: { title: string; g: Summary['quests'] }[];
+function PhoneSummary({ root, s, framed, stats, groups, skillName, projectName, momentText }: {
+  root: React.RefObject<HTMLElement | null>; s: Summary; framed: boolean; stats: StatRow[]; groups: { title: string; g: Summary['quests'] }[];
   skillName: (id: string) => string; projectName: (id: string) => string; momentText: (m: ChapterMoment) => [string, string];
 }) {
   return (
-    <section className="psum" aria-label="Сводка главы">
+    <section className="psum" aria-label="Сводка главы" ref={root}>
       {framed && <div className="psum-head"><b>Глава {s.bounds.n}</b><span>{chapterSub(s)}</span></div>}
       <div className="psum-stats">
         {stats.map((x) => (

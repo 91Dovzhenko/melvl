@@ -172,6 +172,42 @@ export function badgeOn(data: GrowthData, seenAt: string | null): boolean {
   return false;
 }
 
+/**
+ * Рост с прошлого захода в «Персонаж» (34_ТЗ, тест в; пункт 12): навыки и ветки, у которых вырос уровень
+ * после seenAt, — «было → стало»: часы, уровень, доля полоски до следующего уровня. Из истории, как точка:
+ * тихие пересчёты (правка оценки старой задачи) уровень «тогда» тоже меняют — такой рост не считается.
+ * Порядок — как в дереве: ветки по порядку, внутри — навыки по sort_order. Удалённые навыки не берём.
+ */
+export type GrowthStep = {
+  kind: 'skill' | 'branch'; id: string;
+  from: { minutes: number; level: number; progress: number };
+  to: { minutes: number; level: number; progress: number };
+};
+export function growthSinceSeen(data: GrowthData, seenAt: string | null): GrowthStep[] {
+  if (!seenAt) return [];
+  const ctx = prepare(data);
+  const seen = Date.parse(seenAt);
+  const now = totals(ctx.credits);
+  const then = totals(ctx.credits, (c) => c.at <= seen);
+  const step = (kind: 'skill' | 'branch', id: string, a: number, b: number): GrowthStep | null => {
+    const f = levelInfo(kind, a), t = levelInfo(kind, b);
+    if (t.level <= f.level) return null;
+    return { kind, id, from: { minutes: f.minutes, level: f.level, progress: f.progress }, to: { minutes: t.minutes, level: t.level, progress: t.progress } };
+  };
+  const out: GrowthStep[] = [];
+  const live = data.skills.filter((s) => !s.deleted_at).sort((a, b) => a.sort_order - b.sort_order);
+  for (const br of branchList(data.skills)) {
+    const b = step('branch', br, then.branch.get(br) ?? 0, now.branch.get(br) ?? 0);
+    if (b) out.push(b);
+    for (const s of live) {
+      if (s.branch !== br) continue;
+      const x = step('skill', s.id, then.skill.get(s.id) ?? 0, now.skill.get(s.id) ?? 0);
+      if (x) out.push(x);
+    }
+  }
+  return out;
+}
+
 // ───────────── Отметка задачи — моменты роста ─────────────
 
 export type LevelStep = { from: number; to: number };
