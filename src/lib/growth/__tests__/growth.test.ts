@@ -455,9 +455,14 @@ test('Рост с захода · вырос уровень навыка — «�
   assert.ok(s1.from.progress > 0.8 && s1.to.progress < 0.2); // почти полная → почти пустая
 });
 
-test('Рост с захода · часы прибавились, а уровень нет — не попадает; не заходили — пусто', () => {
+test('Рост с захода · часы прибавились, а уровень нет — полоска без нового уровня; не заходили — пусто', () => {
   const tasks = [done('a', '2026-11-10', 30, 's2', null, '09:00'), done('b', '2026-11-12', 30, 's2', null, '12:00')];
-  assert.deepEqual(growthSinceSeen(g(tasks), at('2026-11-11')), []);
+  const s2 = growthSinceSeen(g(tasks), at('2026-11-11')).find((x) => x.kind === 'skill' && x.id === 's2')!;
+  assert.ok(s2);
+  assert.equal(s2.from.level, s2.to.level);
+  assert.equal(s2.from.minutes, 30);
+  assert.equal(s2.to.minutes, 60);
+  assert.ok(s2.to.progress > s2.from.progress);
   assert.deepEqual(growthSinceSeen(g(tasks), null), []);
 });
 

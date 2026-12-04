@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { BadgeDot } from '../ui/BadgeDot';
 import { FadeIcon, Icon, Ring, type IconName } from '../ui/icons';
 import { useStore, useToday } from '../lib/store';
 import { counts, projectProgress, sortedAreas } from '../lib/views';
@@ -115,7 +116,7 @@ export function Sidebar() {
           <NavLink key={g.path} to={g.path} className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
             <Icon name={g.icon} size={18} />
             <span className="label">{g.label}</span>
-            {g.dot && dot && <span className="badge-dot" role="img" aria-label="Новый уровень" />}
+            {g.dot && <BadgeDot on={dot} />}
           </NavLink>
         ))}
       </div>

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sheetOut, useGhostExit } from '../lib/motion/pop';
+import { arcGrow, introAt, LEVEL_FILL, ringGlow, Roll } from '../lib/motion/growth';
 import { Link } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
-import { badgeOn, characterStats, questCards, type CharacterStats, type QuestCard, type SkillStat } from '../lib/growth/growth';
+import { badgeOn, characterStats, growthSinceSeen, questCards, type CharacterStats, type GrowthStep, type QuestCard, type SkillStat } from '../lib/growth/growth';
 import { BEZIER, LEGACY, bezier, reducedMotion } from '../lib/motion';
 import { treeLayout, treeSig, type TreeBranchInput, type TreeGeom, type TreeNodePos } from '../lib/growth/treeLayout';
 import { branchName, daysText, fmtH } from '../lib/growth/format';
@@ -16,6 +17,20 @@ import { useIsPhone } from '../ui/useIsPhone';
 const CHARACTER_IMG = `${import.meta.env.BASE_URL}character.png`;
 const RING_C = 2 * Math.PI * 28;
 const iconOf = (s: Skill | undefined) => (s && SKILL_ICONS[s.icon]) || SKILL_ICONS.target || '';
+
+/**
+ * Пункт 12: что выросло с прошлого захода — один раз при заходе, пока горит точка. Ключ «skill:id» / «branch:key»,
+ * at — старт в очереди (0 / 70 / 130 …). Повторный заход — пусто, всё стоит.
+ */
+type Intro = Map<string, { step: GrowthStep; at: number }>;
+const IntroCtx = createContext<Intro>(new Map());
+
+/** Уровень в значке или чипе: при новом уровне — пружина в момент сброса полосы. */
+function IntroLevel({ k, level }: { k: string; level: number }) {
+  const g = useContext(IntroCtx).get(k);
+  if (!g || g.step.to.level <= g.step.from.level) return <>{level}</>;
+  return <Roll from={String(g.step.from.level)} to={String(level)} delay={g.at + LEVEL_FILL} />;
+}
 
 /** «Персонаж» на Mac (15_ТЗ, п. 5; холст — ряд «Персонаж», Спецификация, раздел 10). */
 export function CharacterScreen() {
@@ -37,8 +52,34 @@ export function CharacterScreen() {
   const activeGoals = goals.filter((g) => g.status === 'active').sort((a, b) => a.sort_order - b.sort_order);
   const phone = useIsPhone();
 
+  // Пункт 12: рост с прошлого захода — считаем по первому кадру, пока «тогда» ещё прежнее.
+  const intro = useRef<Intro | null>(null);
+  if (intro.current === null) {
+    const steps = dot ? growthSinceSeen(data, settings.character_seen_at) : [];
+    intro.current = new Map(steps.map((st, i) => [`${st.kind}:${st.id}`, { step: st, at: introAt(i) }]));
+  }
+  const root = useRef<HTMLDivElement>(null);
+  const played = useRef(false);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || played.current) return; // один раз (StrictMode в разработке зовёт эффект дважды)
+    played.current = true;
+    for (const { step, at } of intro.current!.values()) {
+      if (step.kind === 'skill') {
+        const node = el.querySelector(`[data-skill="${step.id}"]`);
+        arcGrow(node?.querySelector<SVGElement>('.node-ring circle:nth-child(2), .ring circle:nth-child(2)') ?? null,
+          step.from.progress, step.to.progress, step.to.level > step.from.level, at);
+        ringGlow(node?.querySelector('.node-disc, .disc') ?? null, at);
+      } else {
+        const b = el.querySelector(`[data-branch="${step.id}"]`);
+        ringGlow(b && (b.matches('.branch-chip') ? b : b.querySelector('.chip')), at);
+      }
+    }
+  }, []);
+
   return (
-    <div className="char-page">
+    <IntroCtx.Provider value={intro.current}>
+    <div className="char-page" ref={root}>
       {phone ? <PhoneCharacterTop stats={stats} quests={quests.cards} /> : <section className="char-tree-card" aria-label="Дерево навыков">
         <div className="char-head">
           <h1>Персонаж</h1>
@@ -87,6 +128,7 @@ export function CharacterScreen() {
         )}
       </section>
     </div>
+    </IntroCtx.Provider>
   );
 }
 
@@ -213,10 +255,10 @@ function SkillTree({ stats, quests }: { stats: CharacterStats; quests: QuestCard
           const b = stats.branches.find((x) => x.key === h.key)!;
           const sel = h.key === focusKey;
           return (
-            <button key={h.key} type="button" aria-pressed={sel} className={'branch-chip' + (sel ? ' sel' : '') + (b.aura ? ' aura' : '')}
+            <button key={h.key} type="button" data-branch={h.key} aria-pressed={sel} className={'branch-chip' + (sel ? ' sel' : '') + (b.aura ? ' aura' : '')}
               style={{ left: h.chipX, top: h.chipY }} onClick={() => setFocus(h.key)}>
               {branchName(h.key)}
-              <span className="lvl">ур. {b.info.level}</span>
+              <span className="lvl">ур. <IntroLevel k={`branch:${h.key}`} level={b.info.level} /></span>
               <span className="sub">до {b.info.level + 1} — <b>{fmtH(b.info.toNext)}</b></span>
             </button>
           );
@@ -231,7 +273,7 @@ function SkillTree({ stats, quests }: { stats: CharacterStats; quests: QuestCard
           const small = n.d < 64;
           const lw = small ? 132 : 150;
           return (
-            <div key={id} className={'tnode' + (left ? ' left' : '') + (small ? ' small' : '')}
+            <div key={id} data-skill={id} className={'tnode' + (left ? ' left' : '') + (small ? ' small' : '')}
               style={{ left: left ? n.x - n.d / 2 - 10 - lw : n.x - n.d / 2, top: n.y - n.d / 2, width: n.d + 10 + lw, height: n.d }}>
               <button type="button" className="tnode-ico" style={{ width: n.d, height: n.d }}
                 aria-label={sk.name + (st.opened ? `, уровень ${st.info.level}, до следующего ${fmtH(st.info.toNext)}` : ', не открыт') + (st.todayMin ? `, сегодня +${fmtH(st.todayMin)}` : '')}
@@ -246,7 +288,7 @@ function SkillTree({ stats, quests }: { stats: CharacterStats; quests: QuestCard
                         strokeDasharray={`${(st.info.progress * RING_C).toFixed(1)} ${RING_C.toFixed(1)}`} />}
                     </svg>
                     <Glyph d={iconOf(sk)} size={Math.round(n.d * 0.4)} />
-                    <span className={'node-badge' + (st.aura ? ' aura' : '')}>{st.info.level}</span>
+                    <span className={'node-badge' + (st.aura ? ' aura' : '')}><IntroLevel k={`skill:${id}`} level={st.info.level} /></span>
                   </>
                 ) : (
                   <>
@@ -415,15 +457,15 @@ function PhoneCharacterTop({ stats, quests }: { stats: CharacterStats; quests: Q
         if (!list.length) return null;
         return (
           <section key={b.key} aria-label={branchName(b.key)} className="pc-branch">
-            <div className="pc-bhead">
+            <div className="pc-bhead" data-branch={b.key}>
               <span className="nm">{branchName(b.key)}</span>
-              <span className={'chip' + (b.aura ? ' aura' : '')}>ур. {b.info.level}</span>
+              <span className={'chip' + (b.aura ? ' aura' : '')}>ур. <IntroLevel k={`branch:${b.key}`} level={b.info.level} /></span>
               <span className="to">до {b.info.level + 1} — <b>{fmtH(b.info.toNext)}</b></span>
             </div>
             {list.map((sk) => {
               const s = stats.skills.find((x) => x.id === sk.id)!;
               return (
-                <button key={sk.id} type="button" className="pc-skill" onClick={() => setSheet(sk.id)}
+                <button key={sk.id} type="button" className="pc-skill" data-skill={sk.id} onClick={() => setSheet(sk.id)}
                   aria-label={sk.name + (s.opened ? `, уровень ${s.info.level}, до следующего ${fmtH(s.info.toNext)}` : ', не открыт')}>
                   <SkillBadge s={s} sk={sk} size={44} />
                   <span className="tx">
@@ -483,7 +525,7 @@ function SkillBadge({ s, sk, size, sheet }: { s: SkillStat; sk: Skill | undefine
               strokeDasharray={`${(s.info.progress * c).toFixed(1)} ${c.toFixed(1)}`} />}
           </svg>
           <Glyph d={iconOf(sk)} size={19} />
-          {!sheet && <span className={'lvl' + (s.aura ? ' on' : '')}>{s.info.level}</span>}
+          {!sheet && <span className={'lvl' + (s.aura ? ' on' : '')}><IntroLevel k={`skill:${s.id}`} level={s.info.level} /></span>}
         </>
       ) : (
         <>

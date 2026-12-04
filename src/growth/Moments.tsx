@@ -202,7 +202,8 @@ function HoursToast({ s, onUndo, root }: { s: Hours; onUndo: (taskId: string) =>
           : <span className="m-sk"><span>ур. {s.level}</span>{track(56)}</span>}
       </div>
       {s.undone && <span className="m-done m-reopened">Задача снова открыта</span>}
-      <button type="button" className="m-btn" onClick={() => !s.undone && onUndo(s.taskId)}>Отменить</button>
+      {/* После отмены кнопка гаснет вместе с содержимым (решение Виталия после шага 4). */}
+      <button type="button" className={'m-btn m-swap-btn' + (s.undone ? ' hide' : '')} disabled={s.undone} aria-hidden={s.undone || undefined} onClick={() => onUndo(s.taskId)}>Отменить</button>
       <span key={s.run} className="m-timer" aria-hidden="true" style={{ animationDuration: `${DURATION.hours}ms` }} />
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BadgeDot } from '../ui/BadgeDot';
 import { FadeIcon, Icon, Ring } from '../ui/icons';
 import { useStore, useToday } from '../lib/store';
 import { counts, projectProgress, sortedAreas } from '../lib/views';
@@ -46,7 +47,7 @@ export function PhoneMenu() {
           <Link key={g.path} to={g.path} className="phone-row">
             <Icon name={g.icon} size={22} />
             <span className="label">{g.label}</span>
-            {g.dot && dot && <span className="badge-dot badge-dot-phone" role="img" aria-label="Новый уровень" />}
+            {g.dot && <BadgeDot on={dot} phone />}
           </Link>
         ))}
       </div>

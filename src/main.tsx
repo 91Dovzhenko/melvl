@@ -6,9 +6,11 @@ import './styles.css';
 import './lib/motion/motion.css';
 import { installInputTracker } from './lib/motion/input';
 import { installFlip } from './lib/motion/flip';
+import { installExits } from './lib/motion/exits';
 
 installInputTracker();
 installFlip();
+installExits();
 
 registerSW({ immediate: true });
 

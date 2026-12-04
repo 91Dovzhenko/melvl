@@ -16,6 +16,9 @@ import {
 import { SLOTS, SLOT_MIN, type SlotValue } from '../../lib/time/types';
 import { MarkPop } from './MarkPop';
 import { useCatalog, useMskNow } from './useTime';
+import { playBlocks, snapBlocks, snapFrame, type BlockSnap } from '../../lib/motion/blocks';
+import { Num, useBar } from '../../lib/motion/numbers';
+import { sheetOut, useGhostExit } from '../../lib/motion/pop';
 
 const ROW = 28;
 const PREVIEW = '\u0000p';
@@ -71,6 +74,9 @@ export function DayView() {
   const popRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
+  /** Пункт 14: курсор при протягивании (px от верха списка) — пунктир идёт за ним 1:1; точка клика — откуда растёт новый блок. */
+  const [dragY, setDragY] = useState<number | null>(null);
+  const clickY = useRef<number | null>(null);
 
   const reset = () => { setSel([]); setPopOpen(false); setBlockSel(false); setSplit(null); setDrag(null); };
 
@@ -109,6 +115,16 @@ export function DayView() {
     return g;
   }, [grid, preview]);
   const blocks = useMemo(() => dayBlocks(shown, split), [shown, split]);
+
+  // Пункт 14: блоки до и после моей правки — появление из точки клика, смена цвета, схлопывание. Другой день — без анимации.
+  const snap = useRef<{ date: string; blocks: BlockSnap[] }>({ date, blocks: [] });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || preview) return;
+    const after = snapBlocks(list);
+    if (snap.current.date === date) playBlocks(list, snap.current.blocks, after, clickY.current, rowH);
+    snap.current = { date, blocks: after };
+  }, [grid, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Выделение — один целый блок одного значения: у него ручки протягивания. */
   const selRuns = runs(sel);
@@ -157,12 +173,15 @@ export function DayView() {
         dragRef.current = next; setDrag(next);
       }
     };
-    const move = (e: MouseEvent) => { lastY = e.clientY; update(e.clientY); };
+    const move = (e: MouseEvent) => {
+      lastY = e.clientY; update(e.clientY);
+      if (dragRef.current?.kind === 'fill') setDragY(e.clientY - listRef.current!.getBoundingClientRect().top);
+    };
     const timer = window.setInterval(() => {
       if (!lastY) return;
       const edge = 48;
       const dy = lastY < edge ? -14 : lastY > window.innerHeight - edge ? 14 : 0;
-      if (dy) { window.scrollBy(0, dy); update(lastY); }
+      if (dy) { window.scrollBy(0, dy); update(lastY); if (dragRef.current?.kind === 'fill') setDragY(lastY - listRef.current!.getBoundingClientRect().top); }
     }, 30);
     const up = (e: MouseEvent) => {
       document.removeEventListener('mousemove', move);
@@ -172,6 +191,7 @@ export function DayView() {
       const d = dragRef.current;
       dragRef.current = null;
       setDrag(null);
+      setDragY(null);
       if (!d) return;
       const { grid: g, split: sp } = live.current;
       if (d.kind === 'select') {
@@ -197,6 +217,8 @@ export function DayView() {
   const applyFill = (d: Extract<Drag, { kind: 'fill' }>) => {
     const next = dragSpan(d.block, d.edge, d.to);
     const { changes, filled, cleared } = planResize(grid, d.block, next, d.value);
+    const fr = frameRef.current;
+    if (fr && listRef.current) snapFrame(listRef.current, { top: fr.offsetTop, height: fr.offsetHeight }, { top: next.start * rowH, height: (next.end - next.start) * rowH });
     setSel(range(next.start, next.end - 1));
     setBlockSel(true);
     setPopOpen(false);
@@ -268,6 +290,7 @@ export function DayView() {
   /** iPhone: тап по слоту — лист; по блоку — лист блока; в разбитом блоке — лист слота; вне разбитого — собрать. */
   const onPhoneTap = (e: React.MouseEvent) => {
     const i = slotAt(e.clientY);
+    clickY.current = e.clientY - listRef.current!.getBoundingClientRect().top;
     if (split && (i < split.start || i >= split.end)) { setSplit(null); setSel([]); return; }
     const inSplit = split && i >= split.start && i < split.end;
     setWheel(false);
@@ -284,6 +307,7 @@ export function DayView() {
     if ((e.target as HTMLElement).closest('[data-handle]')) return;
     e.preventDefault();
     const i = slotAt(e.clientY);
+    clickY.current = e.clientY - listRef.current!.getBoundingClientRect().top;
     if (split && (i < split.start || i >= split.end)) setSplit(null);
     if (e.shiftKey && anchorSlot !== null) {
       setSel(range(anchorSlot, i)); setBlockSel(false); setPopOpen(true);
@@ -327,6 +351,19 @@ export function DayView() {
     return `${base}${nSlots(sel.length)}`;
   })();
   const current = blockSel && selBlock ? selBlock.value : (split && selBlock ? selBlock.value : null);
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  /** Пунктир при протягивании: противоположный край — на сетке, тянущий — под курсором (1:1), не меньше полслота. */
+  const frame = preview && drag?.kind === 'fill' ? (() => {
+    const top = preview.start * rowH, bottom = preview.end * rowH;
+    if (dragY === null) return { top, height: bottom - top };
+    const y = Math.max(0, Math.min(SLOTS * rowH, dragY));
+    if (drag.edge === 'bottom') { const t = drag.block.start * rowH; return { top: t, height: Math.max(rowH / 2, y - t) }; }
+    const b = drag.block.end * rowH;
+    const t = Math.min(y, b - rowH / 2);
+    return { top: t, height: b - t };
+  })() : null;
+  const countBar = useBar(Math.round(accounted / (24 * 60) * 100));
 
   const nowSlot = isToday ? slotOfMin(now.min) : -1;
   const pct = Math.round(accounted / (24 * 60) * 100);
@@ -388,7 +425,7 @@ export function DayView() {
   };
 
   const sheetEl = phone && popOpen && sel.length > 0 ? createPortal(
-    <div className="sheet-scrim" data-keep-card onClick={closeSheet}>
+    <SheetScrim onClick={closeSheet}>
       <MarkPop ref={popRef} sheet head={wheel ? 'До какого времени' : sheetHead} current={current} block={!!phoneBlock} catalog={catalog}
         style={{}} top={untilTop} wheel={wheelNode}
         onPick={(v) => { setWheel(false); if (phoneBlock) applyPhoneBlock(v); else applyValue(v); }}
@@ -397,7 +434,7 @@ export function DayView() {
         onSplit={wholeBlock && selBlock.end - selBlock.start > 1 ? () => {
           setSplit({ start: selBlock.start, end: selBlock.end }); setSel([]); setBlockSel(false); setPopOpen(false); setPhoneBlock(null);
         } : undefined} />
-    </div>,
+    </SheetScrim>,
     document.body,
   ) : null;
 
@@ -409,7 +446,7 @@ export function DayView() {
           <button type="button" className="day-nav" aria-label="Предыдущий день" onClick={() => { reset(); setDate((d) => dayAdd(d, -1)); }}><Icon name="back" size={14} width={2.4} /></button>
           <button type="button" className="day-nav" aria-label="Следующий день" onClick={() => { reset(); setDate((d) => dayAdd(d, 1)); }}><Icon name="chevronRight" size={14} width={2.4} /></button>
           {!isToday && <button type="button" className="day-today away" onClick={() => { reset(); setDate(now.date); }}>Сегодня</button>}
-          <span className="day-count-ph"><b>{fmtHM(accounted)}</b><span>/ 24:00</span></span>
+          <span className="day-count-ph"><b><Num value={fmtHM(accounted)} /></b><span>/ 24:00</span></span>
         </div>
         {empty && <div className="day-empty">{isToday ? 'Новый день — отметок пока нет.' : 'В этот день отметок нет.'} Тапни слот и выбери, что было.</div>}
         <div className="day-wrap ph">
@@ -447,9 +484,9 @@ export function DayView() {
         <button type="button" className={'day-today' + (isToday ? '' : ' away')} onClick={() => { reset(); setDate(now.date); }}>Сегодня</button>
         <div className="day-count">
           <span className="lbl">Учтено</span>
-          <span className="num">{fmtHM(accounted)}</span>
+          <span className="num"><Num value={fmtHM(accounted)} /></span>
           <span className="of">/ 24:00</span>
-          <span className="bar"><span style={{ width: `${pct}%` }} /></span>
+          <span className="bar"><span ref={countBar as unknown as React.RefObject<HTMLSpanElement>} style={{ width: `${pct}%` }} /></span>
         </div>
       </div>
       {cal && <DatePicker value={date} anchor={cal} title="Дата" onClose={() => setCal(null)} onPick={(d) => { if (d) { reset(); setDate(d); } }} />}
@@ -479,7 +516,7 @@ export function DayView() {
           {!preview && selRuns.map((r) => (
             <div key={r.start} className="day-sel" style={{ top: r.start * rowH, height: (r.end - r.start) * rowH }} aria-hidden="true" />
           ))}
-          {preview && <div className="day-preview" style={{ top: preview.start * rowH, height: (preview.end - preview.start) * rowH }} aria-hidden="true" />}
+          {preview && frame && <div ref={frameRef} className="day-preview" style={{ top: frame.top, height: frame.height }} aria-hidden="true" />}
           {selBlock && !preview && (hoverSel || drag?.kind === 'fill') && (
             <>
               <span data-handle className="day-handle" style={{ top: selBlock.start * rowH - 5 }} aria-label="Протянуть вверх" role="separator" onMouseDown={startFill('top')} />
@@ -487,7 +524,7 @@ export function DayView() {
             </>
           )}
           {preview && drag?.kind === 'fill' && (
-            <span data-handle className="day-handle dark" style={{ top: (drag.edge === 'bottom' ? preview.end : preview.start) * rowH - 4 }} aria-hidden="true" />
+            <span data-handle className="day-handle dark" style={{ top: (frame ? (drag.edge === 'bottom' ? frame.top + frame.height : frame.top) : (drag.edge === 'bottom' ? preview.end : preview.start) * rowH) - 4 }} aria-hidden="true" />
           )}
 
           {popOpen && sel.length > 0 && (
@@ -502,6 +539,13 @@ export function DayView() {
       </div>
     </>
   );
+}
+
+/** iPhone: затемнение листа отметки — лист снизу 380 --ease-drawer, уход 240 (пункт 6). */
+function SheetScrim({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useGhostExit(ref, sheetOut('.msheet'));
+  return <div ref={ref} className="sheet-scrim mo-sheet-in" data-keep-card onClick={onClick}>{children}</div>;
 }
 
 /** Строки дня: пустой слот — линия; блок — одна плашка на всю высоту с подписью в первом (видимом) слоте. */
@@ -521,7 +565,8 @@ function renderRows(shown: (SlotValue | null)[], blocks: Block[], sel: number[],
     const path = valuePath(value, catalog);
     const n = b.end - b.start;
     out.push(
-      <div key={'b' + i} className="day-block" style={{
+      <div key={'b' + i} className="day-block" data-start={isPreview ? undefined : b.start} data-end={b.end}
+        data-key={[value.category_id, value.direction_id, value.project_id, value.stage_id].join('|')} style={{
         height: n * rowH, background: tint(cat?.color), boxShadow: `inset 4px 0 0 ${colorHex(cat?.color)}`, opacity: isPreview ? 0.55 : 1,
       }}>
         <div className="day-block-label">

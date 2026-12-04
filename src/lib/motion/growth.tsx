@@ -100,3 +100,90 @@ export const cardIn = (el: Element | null, delay: number) => riseIn(el, delay, {
 
 /** Часы «+17:10» из текста элемента (для набегания из нуля); «—» и прочее — null. */
 export const parseHM = (t: string | null) => { const m = t?.match(/^\+(\d+):(\d\d)$/); return m ? +m[1] * 60 + +m[2] : null; };
+
+/** Пункт 12: шаг очереди навыков 0 / 70 / 130 / 180 … — шаг чуть сжимается (не меньше 20). */
+export const introAt = (i: number) => { let t = 0; for (let k = 0; k < i; k++) t += Math.max(20, 70 - 10 * k); return t; };
+
+/** Пункт 12: полоса уровня в момент нового уровня — до конца за 260, сброс в 0, до нового значения за 260. */
+export const LEVEL_FILL = 260;
+
+/**
+ * Дуга-кольцо прогресса (stroke-dasharray «длина окружность»): от прежней доли к новой.
+ * Без нового уровня — 450 --ease-in-out; с новым — до конца 260, сброс, до нового 260. «Уменьшить движение» — сразу новое.
+ */
+export function arcGrow(circle: SVGElement | null, from: number, to: number, leveled: boolean, delay: number) {
+  if (!circle || reducedMotion()) return;
+  const c = parseFloat((circle.getAttribute('stroke-dasharray') ?? '').split(' ')[1] ?? '');
+  if (!c) return;
+  const d = (p: number) => `${(p * c).toFixed(2)} ${c.toFixed(2)}`;
+  const kf: Keyframe[] = leveled
+    ? [{ strokeDasharray: d(from), easing: EASE.inOut }, { strokeDasharray: d(1), offset: 0.5 }, { strokeDasharray: d(0), offset: 0.5, easing: EASE.inOut }, { strokeDasharray: d(to) }]
+    : [{ strokeDasharray: d(from), easing: EASE.inOut }, { strokeDasharray: d(to) }];
+  circle.animate(kf, { duration: leveled ? LEVEL_FILL * 2 : DUR.bar, delay, easing: 'linear', fill: 'backwards' });
+}
+
+/**
+ * Чистое лаймовое кольцо вокруг узла: box-shadow 0 → 12 px, гаснет, --dur-glow 700 --ease-out (поверх своей тени).
+ * «Уменьшить движение» — статичное кольцо 3 px проявляется и гаснет.
+ */
+export function ringGlow(el: Element | null, delay: number) {
+  if (!el) return;
+  const base = getComputedStyle(el).boxShadow;
+  const b = base && base !== 'none' ? base + ', ' : '';
+  const reduced = reducedMotion();
+  const kf = reduced
+    ? [{ boxShadow: b + '0 0 0 3px rgba(197, 242, 90, 0)' }, { boxShadow: b + '0 0 0 3px rgba(197, 242, 90, 0.6)', offset: 0.3 }, { boxShadow: b + '0 0 0 3px rgba(197, 242, 90, 0)' }]
+    : [{ boxShadow: b + '0 0 0 0 rgba(197, 242, 90, 0.75)' }, { boxShadow: b + '0 0 0 12px rgba(197, 242, 90, 0)' }];
+  el.animate(kf, { duration: DUR.glow, delay, easing: reduced ? EASE.color : EASE.out });
+}
+
+/**
+ * Пункт 13, ступень взята (строка лестницы уже в виде «взята»): плитка с кубком — 140 мс (--dur-press),
+ * кубок рисуется --dur-draw 240 --ease-out +50, строка один раз вспыхивает лаймом — 900 ease, пик на 25 %, и встаёт в свой вид.
+ * «Уменьшить движение» — кубок проявляется, вспышка остаётся.
+ */
+export function stepTaken(row: HTMLElement | null) {
+  if (!row) return;
+  const reduced = reducedMotion();
+  const tile = row.querySelector<HTMLElement>('.tro');
+  const path = row.querySelector<SVGPathElement>('.tro path');
+  const rest = getComputedStyle(row).boxShadow;
+  const base = rest && rest !== 'none' ? rest : '0 0 0 0 rgba(197, 242, 90, 0)';
+  row.animate([
+    { boxShadow: '0 0 0 0 rgba(197, 242, 90, 0), 0 0 0 0 rgba(197, 242, 90, 0)' },
+    { boxShadow: '0 0 0 3px rgba(197, 242, 90, 1), 0 0 30px 10px rgba(197, 242, 90, 0.8)', offset: 0.25 },
+    { boxShadow: base.includes(',') ? base : base + ', 0 0 0 0 rgba(197, 242, 90, 0)' },
+  ], { duration: 900, easing: EASE.color });
+  if (reduced) {
+    path?.animate([{ opacity: 0, offset: 0 }], { duration: 200, delay: 50, easing: EASE.color, fill: 'backwards' });
+    return;
+  }
+  row.animate([{ backgroundColor: '#E9F7C8', offset: 0 }], { duration: DUR.press, easing: EASE.color });
+  tile?.animate([{ opacity: 0, transform: 'scale(0.6)', offset: 0 }], { duration: DUR.press, easing: EASE.out, fill: 'backwards' });
+  if (path) {
+    path.setAttribute('pathLength', '1');
+    const a = path.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }],
+      { duration: DUR.draw, delay: 50, easing: EASE.out, fill: 'backwards' });
+    a.onfinish = a.oncancel = () => path.removeAttribute('pathLength');
+  }
+}
+
+/**
+ * Пункт 13, новый замер: отрезок линии до новой точки дорисовывается stroke-dashoffset 420 --ease-in-out,
+ * точка scale .4 → 1 и opacity 260 --ease-out, когда линия почти дошла (+300). Точка не последняя — только точка.
+ * «Уменьшить движение» — линия сразу, точка проявляется.
+ */
+export function measureIn(path: SVGPathElement | null, seg: number, dot: SVGElement | null) {
+  const reduced = reducedMotion();
+  if (path && seg > 0 && !reduced) {
+    const L = path.getTotalLength();
+    path.animate([{ strokeDasharray: `${L} ${L}`, strokeDashoffset: seg }, { strokeDasharray: `${L} ${L}`, strokeDashoffset: 0 }],
+      { duration: 420, easing: EASE.inOut });
+  }
+  if (!dot) return;
+  const lead = path && seg > 0 && !reduced ? 300 : 0;
+  dot.style.transformBox = 'fill-box';
+  dot.style.transformOrigin = 'center';
+  dot.animate([reduced ? { opacity: 0, offset: 0 } : { opacity: 0, transform: 'scale(0.4)', offset: 0 }],
+    { duration: reduced ? 200 : 260, delay: lead, easing: reduced ? EASE.color : EASE.out, fill: 'backwards' });
+}

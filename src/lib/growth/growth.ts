@@ -173,9 +173,9 @@ export function badgeOn(data: GrowthData, seenAt: string | null): boolean {
 }
 
 /**
- * Рост с прошлого захода в «Персонаж» (34_ТЗ, тест в; пункт 12): навыки и ветки, у которых вырос уровень
- * после seenAt, — «было → стало»: часы, уровень, доля полоски до следующего уровня. Из истории, как точка:
- * тихие пересчёты (правка оценки старой задачи) уровень «тогда» тоже меняют — такой рост не считается.
+ * Рост с прошлого захода в «Персонаж» (34_ТЗ, тест в; пункт 12): навыки и ветки, у которых прибавились часы
+ * после seenAt (с новым уровнем или без), — «было → стало»: часы, уровень, доля полоски до следующего уровня.
+ * Из истории, как точка: тихие пересчёты (правка оценки старой задачи) «тогда» тоже меняют — такой рост не считается.
  * Порядок — как в дереве: ветки по порядку, внутри — навыки по sort_order. Удалённые навыки не берём.
  */
 export type GrowthStep = {
@@ -191,7 +191,7 @@ export function growthSinceSeen(data: GrowthData, seenAt: string | null): Growth
   const then = totals(ctx.credits, (c) => c.at <= seen);
   const step = (kind: 'skill' | 'branch', id: string, a: number, b: number): GrowthStep | null => {
     const f = levelInfo(kind, a), t = levelInfo(kind, b);
-    if (t.level <= f.level) return null;
+    if (b <= a) return null;
     return { kind, id, from: { minutes: f.minutes, level: f.level, progress: f.progress }, to: { minutes: t.minutes, level: t.level, progress: t.progress } };
   };
   const out: GrowthStep[] = [];

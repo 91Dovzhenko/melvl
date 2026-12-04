@@ -1,5 +1,5 @@
 // Раздел «Цели» (15_ТЗ, п. 4.8 и 5; холст — ряд «Цели», Спецификация, раздел 12).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
 import { shortDate } from '../lib/dates';
@@ -15,6 +15,8 @@ import { Select } from '../ui/Select';
 import type { Anchor } from '../ui/Pop';
 import { useIsPhone } from '../ui/useIsPhone';
 import { BottomSheet } from './Character';
+import { Num, useBar, useLocalChange } from '../lib/motion/numbers';
+import { measureIn, stepTaken } from '../lib/motion/growth';
 
 const TROPHY = 'M8 4h8v5a4 4 0 0 1-8 0z M8 6H5a3 3 0 0 0 3 4 M16 6h3a3 3 0 0 1-3 4 M12 13v4 M8.5 20h7 M10 17h4v3h-4z';
 const STATUS: Record<GoalStatus, string> = { active: 'активна', paused: 'на паузе', achieved: 'достигнута', canceled: 'отменена' };
@@ -43,6 +45,9 @@ function useGoalData(goalId: string | undefined) {
 
 // Ступени, взятые в этой сессии сегодня, — аура на лестнице до конца дня.
 const auraSteps = new Map<string, string>();
+// Пункт 13: ступени, взятые моим действием только что (замер или «Изменить»), и новый замер — отыгрываются один раз.
+const justTaken = new Set<string>();
+let freshMeasure: string | null = null;
 
 // ───────────── Плашки ─────────────
 
@@ -151,6 +156,12 @@ export function GoalScreen() {
   const [measure, setMeasure] = useState<GoalMeasurement | 'new' | null>(null);
   const toast = useToast();
   const phone = useIsPhone();
+  const ladder = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!justTaken.size) return;
+    for (const id of justTaken) stepTaken(ladder.current?.querySelector<HTMLElement>(`.lstep[data-step="${id}"]`) ?? null);
+    justTaken.clear();
+  });
   if (!goal) return store.loading ? null : <Navigate to="/goals" replace />;
 
   const list = sortedSteps(steps);
@@ -197,20 +208,20 @@ export function GoalScreen() {
 
       <section aria-label="Старт, сейчас, цель" className="ssc">
         <span className="c1"><span>Старт{sm[0] ? ` · ${shortDate(sm[0].date)}` : ''}</span><b>{fmtNum(goal.start_value)}</b></span>
-        <span className="c2"><span>Сейчас{sm.length ? ` · ${shortDate(sm[sm.length - 1].date)}` : ''}</span><b>{now === null ? '—' : fmtNum(now)}</b></span>
+        <span className="c2"><span>Сейчас{sm.length ? ` · ${shortDate(sm[sm.length - 1].date)}` : ''}</span><b>{now === null ? '—' : <Num value={fmtNum(now)} />}</b></span>
         <span className="c3"><span>Цель · {goal.metric}</span><b>{fmtNum(goal.target_value)}</b></span>
-        <span className="bar"><span style={{ width: `${pct * 100}%` }} /></span>
+        <Bar cls="bar" pct={pct} />
       </section>
 
       <div className="goal-body">
-        <section aria-label="Ступени" className="ladder">
+        <section aria-label="Ступени" className="ladder" ref={ladder}>
           <div className="sec-head"><h2>Ступени</h2><span>{list.filter((s) => s.taken_at).length} из {list.length} взято · берутся сами по правилу</span></div>
           {[...list].reverse().map((s) => {
             const i = list.indexOf(s);
             const isNext = next?.step.id === s.id;
             const glow = auraSteps.get(s.id) === today;
             return (
-              <div key={s.id} className={'lstep' + (s.taken_at ? ' taken' : isNext ? ' next' : '') + (glow ? ' glow' : '')}>
+              <div key={s.id} data-step={s.id} className={'lstep' + (s.taken_at ? ' taken' : isNext ? ' next' : '') + (glow ? ' glow' : '')}>
                 <div className="row">
                   {s.taken_at ? <span className="tro"><Trophy color="#C5F25A" /></span> : <span className="num">{i + 1}</span>}
                   <span className="tx"><b>{stepName(s, i === list.length - 1)}</b>
@@ -218,7 +229,7 @@ export function GoalScreen() {
                       : isNext ? <span>{leftText(next!)}{next!.byAverage && next!.base !== null ? ` · среднее ${fmtNum(next!.base)}` : ''}</span> : null}</span>
                   {isNext && <span className="next-pill">следующая</span>}
                 </div>
-                {isNext && next!.base !== null && <span className="bar"><span style={{ width: `${Math.max(0, Math.min(100, (next!.base / s.threshold) * 100))}%` }} /></span>}
+                {isNext && next!.base !== null && <Bar cls="bar" pct={Math.max(0, Math.min(1, next!.base / s.threshold))} />}
               </div>
             );
           })}
@@ -252,6 +263,12 @@ export function GoalScreen() {
   );
 }
 
+/** Полоска прогресса: ширина как раньше; от моего действия — дотягивание (пункт 7). */
+function Bar({ cls, pct }: { cls: string; pct: number }) {
+  const ref = useBar(pct);
+  return <span className={cls}><span ref={ref as unknown as React.RefObject<HTMLSpanElement>} style={{ width: `${pct * 100}%` }} /></span>;
+}
+
 // ───────────── График замеров ─────────────
 
 function niceStep(max: number) {
@@ -272,6 +289,16 @@ function Chart({ goal, ms, nextTh, w = 554, h = 220 }: { goal: Goal; ms: GoalMea
   const n = ms.length;
   const pts = ms.map((m, i) => ({ x: n === 1 ? (X0 + X1) / 2 : X0 + 26 + i * ((X1 - X0 - 52) / (n - 1)), y: Y(m.value), m }));
   const t = tip !== null ? pts[tip] : null;
+  const line = useRef<SVGPathElement>(null);
+  const dots = useRef<SVGGElement>(null);
+  useLocalChange(ms.map((m) => m.id).join(), () => {
+    const id = freshMeasure;
+    freshMeasure = null;
+    const i = pts.findIndex((p) => p.m.id === id);
+    if (i < 0) return;
+    const seg = i === n - 1 && i > 0 ? Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) : 0;
+    measureIn(line.current, seg, dots.current?.querySelector<SVGElement>(`circle[data-m="${id}"]`) ?? null);
+  });
   return (
     <section aria-label="График замеров" className="gchart">
       <div className="sec-head"><h2>Замеры</h2><span>{goal.metric} · пунктир — следующая ступень</span></div>
@@ -287,15 +314,15 @@ function Chart({ goal, ms, nextTh, w = 554, h = 220 }: { goal: Goal; ms: GoalMea
             <><line x1={X0} y1={Y(nextTh)} x2={X1} y2={Y(nextTh)} stroke="#3D6A00" strokeWidth={1.2} strokeDasharray="4 5" />
               <text x={X1 - 2} y={Y(nextTh) - 6} textAnchor="end" className="ax step">ступень {fmtNum(nextTh)}</text></>
           )}
-          {n > 1 && <path d={pts.map((p, i) => (i ? 'L' : 'M') + p.x + ' ' + p.y).join(' ')} stroke="#3D6A00" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />}
-          {pts.map((p, i) => (
+          {n > 1 && <path ref={line} d={pts.map((p, i) => (i ? 'L' : 'M') + p.x + ' ' + p.y).join(' ')} stroke="#3D6A00" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />}
+          <g ref={dots}>{pts.map((p, i) => (
             <g key={p.m.id}>
               <line x1={p.x} y1={Y0} x2={p.x} y2={Y0 + 5} stroke="#BFC3BA" />
               {(n <= (w < 400 ? 5 : 8) || i % Math.ceil(n / (w < 400 ? 5 : 8)) === 0 || i === n - 1) && <text x={p.x} y={Y0 + 20} textAnchor="middle" className="ax dt">{shortDate(p.m.date)}</text>}
-              <circle cx={p.x} cy={p.y} r={tip === i ? 6 : 4.5} fill={tip === i ? '#C5F25A' : '#FFFFFF'} stroke="#3D6A00" strokeWidth={2} />
+              <circle data-m={p.m.id} cx={p.x} cy={p.y} r={tip === i ? 6 : 4.5} fill={tip === i ? '#C5F25A' : '#FFFFFF'} stroke="#3D6A00" strokeWidth={2} />
               <circle cx={p.x} cy={p.y} r={14} fill="transparent" onMouseEnter={() => setTip(i)} onMouseLeave={() => setTip(null)} />
             </g>
-          ))}
+          ))}</g>
           {n === 0 && <text x={(X0 + X1) / 2} y={110} textAnchor="middle" className="ax">замеров пока нет</text>}
         </svg>
         {t && (
@@ -372,6 +399,7 @@ function GoalForm({ goal, onClose, toast }: { goal?: Goal; onClose: (createdId?:
     for (const old of store.goal_steps.filter((s) => s.goal_id === gid && !keep.has(s.id))) store.remove('goal_steps', old.id);
     list.forEach((s, i) => {
       const row = { title: s.title.trim(), threshold: parseNum(s.threshold)!, calc: s.calc, taken_at: s.taken_at, taken_manual: s.taken_manual, sort_order: i };
+      if (s.taken_at && !store.goal_steps.find((x) => x.id === s.id)?.taken_at) justTaken.add(s.id);
       if (s.isNew) store.insert('goal_steps', { id: s.id, goal_id: gid!, ...row });
       else store.patch('goal_steps', s.id, row);
     });
@@ -595,10 +623,10 @@ function MeasureForm({ goal, steps, ms, edit, onClose, toast }: {
     const fields = { date, value: v, comment: comment.trim() };
     let m: GoalMeasurement;
     if (edit) { store.patch('goal_measurements', edit.id, fields); m = { ...edit, ...fields }; }
-    else m = store.insert('goal_measurements', { goal_id: goal.id, ...fields });
+    else { m = store.insert('goal_measurements', { goal_id: goal.id, ...fields }); freshMeasure = m.id; }
     const all = [...others, m];
     const taken = stepsTakenBy(goal, steps, all, m);
-    for (const s of taken.steps) { store.patch('goal_steps', s.id, { taken_at: date, taken_manual: false }); auraSteps.set(s.id, today); }
+    for (const s of taken.steps) { store.patch('goal_steps', s.id, { taken_at: date, taken_manual: false }); auraSteps.set(s.id, today); justTaken.add(s.id); }
     if (taken.last) {
       const list = sortedSteps(steps);
       const nxt = list.find((s) => !s.taken_at && !taken.steps.includes(s));

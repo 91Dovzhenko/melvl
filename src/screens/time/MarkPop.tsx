@@ -1,7 +1,9 @@
 // Окно отметки (спецификация «Время», раздел 5; доска «Каскад»): одно тёмное окно, шаги сменяют друг друга.
 // «Последние» → Категория → Направление → Проект → Этап. Клик / ↵ по строке — поставить и закрыть; «›» / → — глубже;
 // ← / «‹» — назад; «Готово» — поставить набранное. Поля поиска нет: первые буквы молча фильтруют текущий шаг.
-import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { popIn, popOut, useGhostExit } from '../../lib/motion/pop';
+import { fromKeyboard } from '../../lib/motion/input';
 import { useStore } from '../../lib/store';
 import { Icon } from '../../ui/icons';
 import { colorHex } from '../../lib/time/palette';
@@ -40,6 +42,12 @@ export const MarkPop = forwardRef<HTMLDivElement, {
   /** Вместо списков (iPhone): выбор времени окончания. */
   wheel?: React.ReactNode;
 }>(function MarkPop({ head, current, block, catalog, style, onPick, onClear, onSplit, onClose, sheet, top, wheel }, ref) {
+  // Пункт 14 (по пункту 6): окно на Mac растёт из блока — точка роста в левом верхнем углу, уход на месте.
+  const own = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => own.current!);
+  const animated = useRef(!sheet && !fromKeyboard()).current; // открыто с клавиатуры (Enter) — без анимации
+  useLayoutEffect(() => { if (animated && own.current) popIn(own.current, '0 0'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useGhostExit(own, popOut, animated, true);
   const store = useStore();
   const [step, setStep] = useState<Step>({ kind: 'root' });
   const [q, setQ] = useState('');
@@ -192,7 +200,7 @@ export const MarkPop = forwardRef<HTMLDivElement, {
   }
 
   return (
-    <div ref={ref} className={'mark-pop' + (sheet ? ' msheet' : '')} role="dialog" aria-label="Что отметить" data-keep-card style={style}
+    <div ref={own} className={'mark-pop' + (sheet ? ' msheet' : '')} role="dialog" aria-label="Что отметить" data-keep-card style={style}
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       {sheet && <span className="mp-handle" aria-hidden="true" />}
       {step.kind === 'root' ? (

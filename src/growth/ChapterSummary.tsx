@@ -79,9 +79,13 @@ const ROW_AT = [0, 45, 80, 105, 125, 140];
 function summaryIntro(root: HTMLElement, phone: boolean) {
   const stats = root.querySelectorAll(phone ? '.psum-stats > div' : '.sum-stat');
   stats.forEach((el, i) => riseIn(el, 200 + 40 * i));
+  const stop: (() => void)[] = [];
+  // «В среднем в день» набегает от нуля (как на прототипе; решение Виталия после шага 4): 800 со старта 300.
+  const avg = stats[1]?.querySelector<HTMLElement>('.v');
+  const avgTo = avg && parseHM('+' + avg.textContent);
+  if (avg && avgTo !== null) stop.push(countUp(avg, 0, avgTo, fmtH, 300));
   const rows = [...root.querySelectorAll<HTMLElement>(phone ? '.psk' : '.sum-skills > .sum-row:not(.head)')];
   rows.forEach((el, i) => riseIn(el, 280 + ROW_AT[Math.min(i, ROW_AT.length - 1)]));
-  const stop: (() => void)[] = [];
   for (const el of rows.map((r) => r.querySelector<HTMLElement>(phone ? '.h' : '.r.strong'))) {
     const to = el && parseHM(el.textContent);
     if (el && to !== null) stop.push(countUp(el, 0, to, (n) => '+' + fmtH(n), 320));

@@ -124,7 +124,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     time_categories: [], time_directions: [], time_stages: [], time_week_schedules: [], time_slots: [], timeProjects: [],
     rules: [], settings: DEFAULT_SETTINGS, loading: !offline, ...seed,
   });
-  const [toastMsg, setToastMsg] = useState<{ msg: string; action?: ToastAction } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ msg: string; action?: ToastAction; id: number } | null>(null);
   const recorder = useRef<UndoStep[] | null>(null);
   const undoStack = useRef<{ message: string; steps: UndoStep[]; onUndo?: () => void }[]>([]);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -132,7 +132,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   dataRef.current = data;
 
   const toast = useCallback((msg: string, action?: ToastAction) => {
-    setToastMsg({ msg, action });
+    setToastMsg({ msg, action, id: Date.now() }); // новый тост — новый узел: старый уходит вверх (пункт 15)
     window.clearTimeout(toastTimer.current);
     // С кнопкой «Отменить» плашка держится 6 секунд (п. 6.8), иначе 3,5.
     toastTimer.current = window.setTimeout(() => setToastMsg(null), action ? 6000 : 3500);
@@ -541,7 +541,7 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     <Ctx.Provider value={value}>
       {children}
       {toastMsg && (
-        <div className="toast" role="status">
+        <div key={toastMsg.id} className="toast" role="status">
           <span>{toastMsg.msg}</span>
           {toastMsg.action && (
             <button type="button" className="toast-action" onClick={toastMsg.action.run}>{toastMsg.action.label}</button>

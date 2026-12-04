@@ -16,7 +16,7 @@ export function popIn(el: HTMLElement, origin: string) {
 }
 
 /** Уход «призраком»: копия el на том же месте играет anim(ghost) и удаляется. Оригинал уже снят родителем. */
-export function ghostOut(el: HTMLElement, anim: (ghost: HTMLElement, reduced: boolean) => Animation) {
+export function ghostOut(el: HTMLElement, anim: (ghost: HTMLElement, reduced: boolean) => Animation, parent: HTMLElement = document.body) {
   const reduced = reducedMotion();
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.classList.add('mo-ghost');
@@ -25,7 +25,7 @@ export function ghostOut(el: HTMLElement, anim: (ghost: HTMLElement, reduced: bo
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
   ghost.style.pointerEvents = 'none';
-  document.body.appendChild(ghost);
+  (parent.isConnected ? parent : document.body).appendChild(ghost);
   const a = anim(ghost, reduced);
   const done = () => ghost.remove();
   a.finished.then(done, done);
@@ -36,13 +36,15 @@ export function ghostOut(el: HTMLElement, anim: (ghost: HTMLElement, reduced: bo
  * Уход компонента, которого снимает родитель (условный рендер): при размонтировании — призрак.
  * StrictMode в разработке «снимает» и сразу возвращает — узел при этом остаётся в документе, призрака нет.
  */
-export function useGhostExit(ref: React.RefObject<HTMLElement | null>, anim: (ghost: HTMLElement, reduced: boolean) => Animation, enabled = true) {
+export function useGhostExit(ref: React.RefObject<HTMLElement | null>, anim: (ghost: HTMLElement, reduced: boolean) => Animation, enabled = true, inPlace = false) {
   const play = useRef(anim);
   play.current = anim;
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node || !enabled) return;
-    return () => { queueMicrotask(() => { if (!node.isConnected) ghostOut(node, (g, r) => play.current(g, r)); }); };
+    // inPlace — окно в потоке своего родителя (position: absolute): призрак кладём туда же, а не в body.
+    const parent = inPlace && node.parentElement ? node.parentElement : document.body;
+    return () => { queueMicrotask(() => { if (!node.isConnected) ghostOut(node, (g, r) => play.current(g, r), parent); }); };
   }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
