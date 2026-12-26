@@ -124,4 +124,9 @@ test('Инструкция сервера: правило dry_run и допол�
   assert.match(SERVER_INSTRUCTIONS, /dry_run: true/);
   assert.match(SERVER_INSTRUCTIONS, /только после явного «да»/);
   assert.match(SERVER_INSTRUCTIONS, /inbox: true не снимает дату — если задачу нужно именно во «Входящие», добавь when: null/);
+  // 35_ТЗ, раздел 5.
+  assert.match(SERVER_INSTRUCTIONS, /ответ неоднозначный .* уточни, какой вариант/);
+  assert.match(SERVER_INSTRUCTIONS, /только если пользователь попросил переписать/);
+  assert.match(SERVER_INSTRUCTIONS, /включить — set_repeat, изменить — update_repeat/);
+  assert.match(SERVER_INSTRUCTIONS, /спроси, отметить их выполненными или отменёнными/);
 });

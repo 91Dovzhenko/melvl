@@ -1,7 +1,7 @@
 // Запись в базу для melvl_apply: клиент с токеном пользователя, RLS «только свои строки». service_role не используется.
 // Ошибки — коротким текстом PostgREST (message), без details/hint: там могут быть значения строк.
 import type { Db, DbResult } from '../_shared/melvl/execute.ts';
-import type { SetRepeatArgs, TableName } from '../_shared/melvl/apply.ts';
+import type { SetRepeatArgs, TableName, UpdateTable } from '../_shared/melvl/apply.ts';
 
 // deno-lint-ignore no-explicit-any
 type Client = { from: (table: string) => any; rpc: (fn: string, args: Record<string, unknown>) => any };
@@ -16,9 +16,11 @@ export function supabaseDb(sb: Client): Db {
       if (error) return fail(error, 'вставка не прошла');
       return data?.length ? {} : { error: 'вставка не прошла: база не вернула строку' };
     },
-    async update(table: TableName, id: string, changes: Record<string, unknown>) {
-      // .select('id') — чтобы отличить «изменено» от «0 строк» (нет такой строки или RLS не пустил).
-      const { data, error } = await sb.from(table).update(changes).eq('id', id).select('id');
+    async update(table: UpdateTable, id: string, changes: Record<string, unknown>) {
+      // У repeat_rules нет id: ключ — task_id шаблона.
+      const key = table === 'repeat_rules' ? 'task_id' : 'id';
+      // .select(key) — чтобы отличить «изменено» от «0 строк» (нет такой строки или RLS не пустил).
+      const { data, error } = await sb.from(table).update(changes).eq(key, id).select(key);
       if (error) return fail(error, 'изменение не прошло');
       return data?.length ? {} : { error: 'строка не найдена или нет доступа' };
     },

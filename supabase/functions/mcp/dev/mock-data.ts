@@ -15,6 +15,8 @@ export const MOCK_ROWS = {
   projects: [
     { id: 'p1', area_id: 'a1', name: 'Скворечник', notes: '', default_skill_id: 's1', is_quest: true, quest_estimate_min: 300, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: 60 },
     { id: 'p2', area_id: null, name: 'Поездка на море', notes: 'Билеты', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: null },
+    { id: 'p3', area_id: null, name: 'Курс по лепке', notes: 'г'.repeat(1990) + 'КОНЕЦ_ТЕКСТ', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 2, deleted_at: null, daily_limit_min: null },
+    { id: 'p4', area_id: null, name: 'Старый гербарий', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(addDays(T, -3)), logged_at: at(addDays(T, -3)), sort_order: 3, deleted_at: null, daily_limit_min: null },
   ],
   skills: [{ id: 's1', name: 'Столярка', branch: 'creator', icon: '', active: true, sort_order: 1, deleted_at: null }],
   tasks: [
@@ -25,8 +27,11 @@ export const MOCK_ROWS = {
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
     row({ id: 't-rls', title: 'Чужая по RLS', sort_order: 9 }),
     row({ id: 't-late', title: 'Удалят после снимка', notes: 'Было', sort_order: 10 }),
+    row({ id: 'k1', title: 'Слепить кружку', project_id: 'p3', estimate_min: 30, sort_order: 11 }),
+    row({ id: 'tpl2', title: 'Размять глину', is_template: true, project_id: 'p3', sort_order: 12 }),
+    row({ id: 'tpl-rls', title: 'Чужой повтор', is_template: true, sort_order: 13 }),
   ],
-  repeat_rules: [{ task_id: 'tpl', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true }],
+  repeat_rules: ['tpl', 'tpl2', 'tpl-rls'].map((task_id) => ({ task_id, kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true })),
   settings: [{ log_mode: 'manual' }],
 };
 

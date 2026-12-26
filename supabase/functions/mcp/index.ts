@@ -16,7 +16,7 @@ import { loadSnapshot, withReferencedDeleted } from './load.ts';
 import { applyBatch } from '../_shared/melvl/execute.ts';
 import { supabaseDb } from './db.ts';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const json = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 1) }] });
@@ -53,14 +53,14 @@ function buildServer(supabase: any) {
 
   server.registerTool('melvl_overview', {
     title: 'Обзор ME:LVL',
-    description: 'Сегодняшняя дата по Москве и день недели; области (с дневным лимитом); открытые проекты (область, заметка — первые 300 символов, навык по умолчанию, квест и его оценка, дневной лимит, число открытых задач, часы сегодня / завтра / всего); активные навыки — выбирать навык только из этого списка; режим Журнала; число задач во «Входящих» и в «Сегодня». Вызывай первым в разговоре.',
+    description: 'Сегодняшняя дата по Москве и день недели; области (с дневным лимитом); открытые проекты (область, заметка — первые 300 символов; если обрезана — notes_truncated и notes_length; полная заметка — melvl_list_tasks, view: project; навык по умолчанию, квест и его оценка, дневной лимит, число открытых задач, часы сегодня / завтра / всего); активные навыки — выбирать навык только из этого списка; режим Журнала; число задач во «Входящих» и в «Сегодня». Вызывай первым в разговоре.',
     inputSchema: z.object({}),
     annotations: READ_ONLY,
   }, () => run('melvl_overview', (s, today) => json(overview(s, today)), countOf('projects')));
 
   server.registerTool('melvl_list_tasks', {
     title: 'Задачи раздела',
-    description: 'Задачи по одному фильтру. view: inbox — «Входящие»; today — «Сегодня» (срок ≤ сегодня, с пометками «вечером» и «просрочено», с суммой часов как в шапке «Сегодня»); plans — будущие даты (from/to, по умолчанию 14 дней с завтра); someday — «Когда-нибудь»; project — задачи проекта (нужен project_id); area — свободные задачи области без проекта (нужен area_id). include_done — добавить выполненные (по умолчанию нет). Шаблоны повторов сюда не попадают — для них melvl_list_repeats.',
+    description: 'Задачи по одному фильтру. view: inbox — «Входящие»; today — «Сегодня» (срок ≤ сегодня, с пометками «вечером» и «просрочено», с суммой часов как в шапке «Сегодня»); plans — будущие даты (from/to, по умолчанию 14 дней с завтра); someday — «Когда-нибудь»; project — проект целиком (нужен project_id): полная заметка и notes_version, область, навык по умолчанию, квест, лимит, статус и его задачи; работает и для завершённых проектов; area — свободные задачи области без проекта (нужен area_id). include_done — добавить выполненные (по умолчанию нет). У каждой задачи — полная заметка и notes_version (нужен, чтобы заменить заметку целиком). Шаблоны повторов сюда не попадают — для них melvl_list_repeats.',
     inputSchema: z.object({
       view: z.enum(['inbox', 'today', 'plans', 'someday', 'project', 'area']),
       project_id: z.string().optional().describe('id проекта для view = project'),
@@ -87,7 +87,7 @@ function buildServer(supabase: any) {
 
   server.registerTool('melvl_logbook', {
     title: 'Журнал за период',
-    description: 'Выполненное за период: задачи по дням (день выполнения по Москве; и перенесённые в Журнал, и ещё нет) и завершённые проекты; итоги — число задач и сумма оценок всего, по проектам и по навыкам. Отменённые не входят. По умолчанию — последние 7 дней, включая сегодня. Фильтр — area_id или project_id. Для итогов сначала уточни у пользователя период и охват (всё, область или проект). Период длиннее 92 дней — только с long: true и только если пользователь прямо попросил.',
+    description: 'Выполненное за период: задачи по дням (день выполнения по Москве; и перенесённые в Журнал, и ещё нет) и завершённые проекты (их id нужен для reopen_project); итоги — число задач и сумма оценок всего, по проектам и по навыкам. Отменённые не входят. По умолчанию — последние 7 дней, включая сегодня. Фильтр — area_id или project_id. Для итогов сначала уточни у пользователя период и охват (всё, область или проект). Период длиннее 92 дней — только с long: true и только если пользователь прямо попросил.',
     inputSchema: z.object({
       from: date.optional(), to: date.optional(),
       area_id: z.string().optional(), project_id: z.string().optional(),
@@ -101,7 +101,7 @@ function buildServer(supabase: any) {
 
   server.registerTool('melvl_list_repeats', {
     title: 'Повторы',
-    description: 'Шаблоны повторов: название, проект или область, правило словами, следующая дата, окончание, «привычка», оценка, навык, есть ли открытая копия. id шаблона нужен для set_repeat / stop_repeat.',
+    description: 'Шаблоны повторов: название, проект или область, полная заметка и notes_version, правило словами и по полям (kind, every, unit, weekdays, month_day), следующая дата, окончание, «привычка», «Вечером», оценка, навык, id открытых копий. id шаблона нужен для update_repeat / stop_repeat.',
     inputSchema: z.object({}),
     annotations: READ_ONLY,
   }, () => run('melvl_list_repeats', (s, today) => json(listRepeats(s, today)), countOf('count')));
@@ -154,8 +154,15 @@ dry_run: false сначала проверяет весь пакет: при л�
 
 Ссылки: у create_task, create_project, make_project, create_area есть необязательное поле ref ("p1"); дальше в пакете вместо id можно писать этот ref. ref нельзя использовать до объявления.
 
+Если в вопросе пользователю был выбор, а ответ неоднозначный («да», «давай») — уточни, какой вариант.
+
+Заметка существующей задачи, проекта или повтора (update_task, update_project, update_repeat). По умолчанию дописывай или меняй кусок; целиком — только если пользователь попросил переписать. Перед правкой прочитай заметку полностью (в обзоре она обрезана).
+- notes_append — дописать в конец с новой строки; notes_prepend — в начало;
+- notes_replace: [{find, replace}] — заменить кусок; find должен встретиться ровно один раз; replace: "" — удалить кусок;
+- notes — заменить целиком; если старая не пустая, обязателен notes_version из последнего чтения. Вместе с тремя полями выше нельзя.
+
 Общие поля задачи (create_task, update_task):
-- title — название; notes — заметка (в update_task заменяет целиком);
+- title — название; notes — заметка новой задачи (у существующей — см. выше);
 - when: "today" | "evening" (сегодня вечером) | "tomorrow" | "YYYY-MM-DD" | "someday" | null (убрать срок);
 - estimate: "ч:мм" или минуты, 0–24:00; null — убрать;
 - skill: id навыка из melvl_overview | "project" (как у проекта) | "none" (без навыка);
@@ -163,18 +170,21 @@ dry_run: false сначала проверяет весь пакет: при л�
 
 Операции (поле op):
 - create_task {title, notes?, when?, estimate?, skill?, project?|area?|inbox?, ref?} — без места во «Входящие»; встаёт в конец списка в порядке операций.
-- update_task {task, …общие поля} — шаблон повтора так не меняется (для него set_repeat).
+- update_task {task, …общие поля} — шаблон повтора так не меняется (для него update_repeat); копия повтора — меняется только она.
 - complete_task {task} — отметить выполненной (как в приложении, с режимом Журнала).
 - cancel_task {task} · reopen_task {task} — вернуть выполненную или отменённую в работу · delete_task {task} — удалить (мягко).
 - move_to_logbook {} — перенести всё выполненное в Журнал.
 - make_project {task, name?, notes?, area?, default_skill?, is_quest?, quest_estimate?, daily_limit?, ref?} — «Сделать проектом»: проект с названием и заметкой задачи в её области, задача удаляется.
 - create_project {name, area?, notes?, default_skill? (id|null), is_quest?, quest_estimate? ("ч:мм"), daily_limit? ("ч:мм" 0:01–24:00 | null), ref?}.
-- update_project {project, …поля create_project, area: id|null — перенос}. Завершать проекты нельзя.
+- update_project {project, …поля create_project, area: id|null — перенос, поля заметки}.
+- complete_project {project, open_tasks?: "completed"|"canceled"} — завершить проект. Есть открытые задачи — спроси пользователя, отметить их выполненными или отменёнными, сам не выбирай. Повторы проекта останавливаются.
+- reopen_project {project} — вернуть завершённый проект в работу, в том числе из Журнала; его задачи и повторы остаются как есть.
 - create_area {name, daily_limit?, ref?} · update_area {area, name?, daily_limit?}.
-- set_repeat {task (id|ref), kind: "after_completion"|"daily"|"weekly"|"monthly", every? (1–99), unit? ("day"|"week"|"month", только after_completion), weekdays? ([1–7], 1 = пн, только weekly), month_day? (1–31, только monthly), start? ("today"|"tomorrow"|дата), end? (дата|null), habit? (true — «Это привычка»)}.
+- set_repeat — только включить повтор у задачи, у которой его нет: {task (id|ref), kind: "after_completion"|"daily"|"weekly"|"monthly", every? (1–99), unit? ("day"|"week"|"month", только after_completion), weekdays? ([1–7], 1 = пн, только weekly), month_day? (1–31, только monthly), start? ("today"|"tomorrow"|дата), end? (дата|null), habit? (true — «Это привычка»)}.
+- update_repeat {task (id шаблона или его копии), …} — изменить повтор. Чего нет в операции, то не меняется (и привычка, и окончание, и следующая дата) — передавай только то, что просили. Содержимое: title, поля заметки, estimate, skill, project|area|inbox, evening (true|false — новые копии «Вечером»). Правило: kind, every, unit, weekdays, month_day, start («Следующий раз», не раньше сегодня), end (дата|null), habit; when не бывает. Открытая копия меняется вместе с повтором, кроме полей, исправленных в ней руками; open_copy: false — копии не трогать.
 - stop_repeat {task}.
 
-Ответ dry_run: true — preview (нумерованный список по-русски, по строке на операцию) и warnings (перебор дневного лимита, задачи длиннее 0:30). Ничего не записывается.`;
+Ответ dry_run: true — preview (нумерованный список по-русски, по пункту на операцию; пункт может быть в несколько строк) и warnings (перебор дневного лимита, задачи длиннее 0:30). Ничего не записывается.`;
 
 Deno.serve(pipeline(
   [withOAuthProtectedResource(), withSupabase({ auth: 'user' })],

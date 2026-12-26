@@ -34,12 +34,15 @@ const mock = Deno.serve({ port: MOCK_PORT, hostname: '127.0.0.1', onListen() {} 
     return Response.json(rows.map((r: { id: string }) => ({ id: r.id })), { status: 201 });
   }
   if (req.method === 'PATCH') {
-    const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
+    const key = table === 'repeat_rules' ? 'task_id' : 'id';
+    // Как в базе: у repeat_rules нет колонки id.
+    if (key === 'task_id' && (url.searchParams.has('id') || !url.searchParams.has(key))) return Response.json({ message: 'column repeat_rules.id does not exist', code: '42703' }, { status: 400 });
+    const id = url.searchParams.get(key)?.replace(/^eq\./, '') ?? '';
     const body = await req.json();
     if (id) SAVED[id] = body;
     WRITES.push(`update ${table} ${id || 'copies'} ${Object.keys(body).join(',')}`);
     // 't-rls' — как будто RLS не пустил: 0 строк.
-    return Response.json(id && id !== 't-rls' ? [{ id }] : []);
+    return Response.json(id && !id.endsWith('-rls') ? [{ [key]: id }] : []);
   }
   const one = url.searchParams.get('id');
   if (one?.startsWith('eq.')) { // чтение одной строки перед записью: свежая версия, фильтр по удалению, RLS
@@ -113,6 +116,7 @@ try {
   check('initialize → 200', init.status === 200, JSON.stringify(init.body).slice(0, 300));
   check('инструкция сервера на месте', /dry_run: true/.test(init.body?.result?.instructions ?? ''), JSON.stringify(init.body).slice(0, 300));
   const list = await rpc(tok, 'tools/list');
+  check('версия сервера 0.4.0', init.body?.result?.serverInfo?.version === '0.4.0', JSON.stringify(init.body?.result?.serverInfo));
   const names = (list.body?.result?.tools ?? []).map((t: { name: string }) => t.name).sort();
   check('шесть инструментов: пять чтения + melvl_apply', JSON.stringify(names) === JSON.stringify(['melvl_apply', 'melvl_list_repeats', 'melvl_list_tasks', 'melvl_logbook', 'melvl_overview', 'melvl_search_tasks']), JSON.stringify(names));
   check('чтение помечено «только чтение», melvl_apply — нет', (list.body?.result?.tools ?? []).every((t: any) => (t.name === 'melvl_apply') !== (t.annotations?.readOnlyHint === true)));
@@ -128,11 +132,15 @@ try {
     return { status: r.status, isError: !!res?.isError, data, raw: r.body };
   };
   const ov = await call('melvl_overview');
-  check('overview: сегодня по Москве и проекты', !ov.isError && /^\d{4}-\d{2}-\d{2}$/.test(ov.data?.today) && ov.data?.projects?.length === 2, JSON.stringify(ov.raw).slice(0, 400));
+  check('overview: сегодня по Москве и проекты', !ov.isError && /^\d{4}-\d{2}-\d{2}$/.test(ov.data?.today) && ov.data?.projects?.length === 3, JSON.stringify(ov.raw).slice(0, 400));
   const td = await call('melvl_list_tasks', { view: 'today' });
   check('list_tasks today: задачи и суммы', !td.isError && td.data?.tasks?.length === 3 && typeof td.data?.sums?.left === 'string', JSON.stringify(td.raw).slice(0, 400));
   const bad = await call('melvl_list_tasks', { view: 'project' });
   check('list_tasks project без id → ошибка инструмента', bad.isError, JSON.stringify(bad.raw).slice(0, 300));
+  const full = await call('melvl_list_tasks', { view: 'project', project_id: 'p3' });
+  const cut = ov.data?.projects?.find((p: any) => p.id === 'p3');
+  check('заметка проекта: view: project — целиком, обзор — обрезана с пометкой', full.data?.project?.notes?.endsWith('КОНЕЦ_ТЕКСТ') && !!full.data.project.notes_version
+    && cut?.notes_truncated === true && cut.notes_length === full.data.project.notes.length, JSON.stringify(cut).slice(0, 200));
   const sr = await call('melvl_search_tasks', { query: 'ЁЖИК' });
   check('search: ё/е и регистр', !sr.isError && sr.data?.shown === 1, JSON.stringify(sr.raw).slice(0, 300));
   const lb = await call('melvl_logbook', { from: '2026-01-01', to: '2026-11-30' });
@@ -140,7 +148,7 @@ try {
   const lb2 = await call('melvl_logbook', {});
   check('logbook за 7 дней', !lb2.isError && typeof lb2.data?.totals?.tasks === 'number', JSON.stringify(lb2.raw).slice(0, 300));
   const rp = await call('melvl_list_repeats');
-  check('list_repeats', !rp.isError && rp.data?.count === 1 && rp.data.repeats[0].rule === 'Каждый день', JSON.stringify(rp.raw).slice(0, 300));
+  check('list_repeats', !rp.isError && rp.data?.count === 3 && rp.data.repeats[0].rule === 'Каждый день' && rp.data.repeats[0].kind === 'daily' && !!rp.data.repeats[0].notes_version, JSON.stringify(rp.raw).slice(0, 300));
   const v = await call('melvl_list_tasks', { view: 'plans', from: '31.12' });
   check('неверный формат даты → ошибка валидации', v.isError || !!v.raw?.error, JSON.stringify(v.raw).slice(0, 300));
 
@@ -179,6 +187,28 @@ try {
     check(`заметка: ${why} → ошибка и стоп, записи нет`, gone.isError && /не найдена, удалена или нет доступа/.test(gone.data?.failed?.error ?? '') && WRITES.length === 0, JSON.stringify(gone.raw).slice(0, 300) + WRITES.join('; '));
   }
 
+  // 4г. Новые операции 35_ТЗ: повтор, завершение и возврат проекта.
+  const pack35 = [
+    { op: 'update_repeat', task: 'tpl', title: 'Полить фикус', end: '2099-12-31' },
+    { op: 'update_repeat', task: 'tpl', kind: 'weekly', weekdays: [1] },
+    { op: 'complete_project', project: 'p3', open_tasks: 'canceled' },
+    { op: 'reopen_project', project: 'p4' },
+    { op: 'update_project', project: 'p2', notes_prepend: 'Важно' },
+  ];
+  const dry35 = await call('melvl_apply', { operations: pack35, dry_run: true });
+  check('35, dry_run: true → 5 строк предпросмотра, в базу НЕ записано ничего', !dry35.isError && dry35.data?.preview?.length === 5 && WRITES.length === 0, JSON.stringify(dry35.raw).slice(0, 400) + WRITES.join('; '));
+  const real35 = await call('melvl_apply', { operations: pack35, dry_run: false });
+  check('35, dry_run: false → записи по порядку, правило — по task_id, проект последним', !real35.isError && JSON.stringify(WRITES) === JSON.stringify([
+    'update tasks tpl title', 'update repeat_rules tpl end_date', 'rpc set_repeat', 'update tasks copies new_seen_at',
+    'update tasks tpl2 status,completed_at', 'rpc stop_repeat', 'update tasks k1 status,completed_at', 'update projects p3 status,completed_at',
+    'update projects p4 status,completed_at,logged_at', 'update projects p2 notes']), JSON.stringify(real35.raw).slice(0, 300) + WRITES.join('; '));
+  WRITES.length = 0;
+  const rule0 = await call('melvl_apply', { operations: [{ op: 'update_repeat', task: 'tpl-rls', end: '2099-12-31' }, { op: 'reopen_project', project: 'p4' }], dry_run: false });
+  check('правило повтора: 0 строк → ошибка и стоп', rule0.isError && rule0.data?.failed?.op === 1 && rule0.data?.not_done?.length === 1 && WRITES.length === 1, JSON.stringify(rule0.raw).slice(0, 300) + WRITES.join('; '));
+  const ask = await call('melvl_apply', { operations: [{ op: 'complete_project', project: 'p3' }], dry_run: true });
+  check('complete_project без open_tasks → ошибка со списком задач', ask.isError && /Слепить кружку/.test(ask.data?.errors?.[0]?.message ?? ''), JSON.stringify(ask.raw).slice(0, 300));
+  WRITES.length = 0;
+
   // 5. Запросы к базе — с токеном пользователя и publishable-ключом.
   check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));
   // 6. В логах функции нет содержимого задач.
@@ -186,6 +216,8 @@ try {
   const all = logs.join('');
   const leaked = (MOCK_ROWS.tasks as unknown as { title: string }[]).filter((t) => all.includes(t.title)).map((t) => t.title);
   check('логи без названий задач', leaked.length === 0, leaked.join(', '));
+  const texts = ['КОНЕЦ_ТЕКСТ', 'Правка руками', 'Маска', 'Важно', 'Билеты', 'Полить фикус', ...MOCK_ROWS.projects.map((p) => p.name)].filter((t) => all.includes(t));
+  check('логи без заметок и названий проектов', texts.length === 0, texts.join(', '));
   check('в логах есть строки вызовов', /"tool":"melvl_overview"/.test(all), all.slice(0, 300));
 } finally {
   fn.kill();
