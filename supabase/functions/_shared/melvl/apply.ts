@@ -7,7 +7,7 @@ import { LONG_TASK_MIN, REPEAT_EVERY_MAX } from './constants.ts';
 import { completeFields, logNowTargets } from './logbook.ts';
 import { areaTasksOf, isOver, projectLimit, projectTasksOf } from './limits.ts';
 import { daySum, orderAfter } from './views.ts';
-import { describe, repeatFirst, repeatNext, resumeDate } from './repeat.ts';
+import { describe, periodStart, repeatFirst, repeatNext, resumeDate } from './repeat.ts';
 import { applyNotesEdit, NOTE_FIELDS, NOTES_CHANGED, notesPreview, notesVersion, parseNotesEdit, type NotesEdit } from './notes.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
@@ -95,13 +95,13 @@ function whenText(t: Pick<Task, 'when_date' | 'when_evening' | 'someday'>, today
 }
 
 /** Поля содержимого, которые правка повтора переносит в открытую копию (35_ТЗ, 3.3): группа меняется целиком. */
-const COPY_GROUPS: { fields: (keyof Task)[]; own: string }[] = [
-  { fields: ['title'], own: 'своё название' },
-  { fields: ['notes'], own: 'своя заметка' },
-  { fields: ['estimate_min'], own: 'своя оценка' },
-  { fields: ['skill_id', 'no_skill'], own: 'свой навык' },
-  { fields: ['project_id', 'area_id'], own: 'своё место' },
-  { fields: ['when_evening'], own: 'своё «Вечером»' },
+const COPY_GROUPS: { fields: (keyof Task)[]; name: string; except: string; own: string }[] = [
+  { fields: ['title'], name: 'название', except: 'названия', own: 'своё' },
+  { fields: ['notes'], name: 'заметка', except: 'заметки', own: 'своя' },
+  { fields: ['estimate_min'], name: 'оценка', except: 'оценки', own: 'своя' },
+  { fields: ['skill_id', 'no_skill'], name: 'навык', except: 'навыка', own: 'свой' },
+  { fields: ['project_id', 'area_id'], name: 'место', except: 'места', own: 'своё' },
+  { fields: ['when_evening'], name: '«Вечером»', except: '«Вечером»', own: 'своё' },
 ];
 
 /** Копия, которую создаст RPC в этом же пакете: настоящего id у неё ещё нет, менять её по id нельзя. */
@@ -645,7 +645,13 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if (waiting) next = null;
         else if (ruleChanged || (start && (start !== cur.next_date || start === today))) {
           const from = wasAfter ? (copies.length || (isAfter && copyToday) ? tomorrow : today) : copyToday ? tomorrow : today;
-          rpcStart = start ?? (cur.next_date ? (cur.next_date < today ? today : cur.next_date) : from);
+          // Сменились дни недели или число месяца: ищем с начала того же периода, иначе более ранний день потерял бы целую неделю или месяц.
+          const daysChanged = rule.kind === cur.kind && (rule.month_day !== cur.month_day
+            || JSON.stringify(rule.weekdays) !== JSON.stringify(cur.weekdays && [...cur.weekdays].sort()));
+          if (!start && daysChanged && (rule.kind === 'weekly' || rule.kind === 'monthly') && cur.next_date && cur.next_date > today) {
+            const p = periodStart(rule.kind, cur.next_date);
+            rpcStart = p < tomorrow ? tomorrow : p;
+          } else rpcStart = start ?? (cur.next_date ? (cur.next_date < today ? today : cur.next_date) : from);
         } else if (!cur.next_date && cur.end_date && (!end || end > cur.end_date) && !(isAfter && copies.length)) {
           // Правило закончилось, окончание продлили — продолжаем тот же ряд дат.
           const doneDays = st.tasks.filter((c) => c.repeat_template_id === tpl.id && c.status === 'completed').map((c) => doneDayMoscow(c.completed_at)).sort();
@@ -675,17 +681,19 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const copyWrites: { id: string; changes: Record<string, unknown>; notes?: NotesGuard }[] = [];
         for (const c of touchCopies ? copies : []) {
           const changes: Record<string, unknown> = {};
-          const own: string[] = [];
+          const own: typeof COPY_GROUPS = [];
           for (const g of groups) {
             if (g.fields.every((k) => c[k] === f[k])) continue;
             if (g.fields.every((k) => c[k] === tpl[k])) { for (const k of g.fields) if (f[k] !== c[k]) changes[k] = f[k]; }
-            else own.push(g.own);
+            else own.push(g);
           }
           const habitMoves = habitChanged && c.is_habit !== habit;
           const day = shortDate(c.when_date ?? c.repeat_date ?? today);
-          if (Object.keys(changes).length || habitMoves) copyText.push(`открытая копия на ${day} тоже меняется`);
-          else if (!own.length) copyText.push(`открытая копия на ${day} остаётся как есть`);
-          if (own.length) copyText.push(`в копии на ${day} ${own.join(', ')}, не трогаю`);
+          if (Object.keys(changes).length || habitMoves) {
+            copyText.push(`открытая копия на ${day} тоже меняется`
+              + (own.length ? `, кроме ${own.map((g) => g.except).join(', ')}: там ${own.length === 1 ? own[0].own : 'свои'}` : ''));
+          } else if (own.length) copyText.push(`открытую копию на ${day} не трогаю: там ${own.map((g) => `${g.own} ${g.name}`).join(', ')}`);
+          else copyText.push(`открытая копия на ${day} остаётся как есть`);
           if (habitMoves && !args) changes.is_habit = habit; // с RPC флажок копий меняет сама база
           if (!Object.keys(changes).length) continue;
           if (isSimulated(c)) { err(`копия ${q(c.title)} появится только в этом же пакете: измените повтор отдельным пакетом, после записи этого`); break; }

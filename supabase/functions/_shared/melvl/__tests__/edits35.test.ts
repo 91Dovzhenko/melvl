@@ -108,19 +108,41 @@ test('е) только оценка: RPC не вызван, правило, сл
   assert.deepEqual(okPlan(up(repeats(), { estimate: 30, weekdays: [5, 4, 3], habit: true, end: null })).writes, []);
 });
 
-test('ж) другие дни недели: следующая ср 9 дек., затем пн 14 дек.; привычка сохраняется; предпросмотр как в ТЗ', () => {
+test('ж) другие дни недели: следующая пн 7 дек., затем ср 9 дек.; привычка сохраняется; предпросмотр как в ТЗ', () => {
   const p = okPlan(up(repeats(), { weekdays: [1, 3] }));
   const [a] = rpcArgs(p.writes);
   assert.deepEqual(a, { p_task: 'tpl', p_kind: 'weekly', p_every: 1, p_unit: null, p_weekdays: [1, 3], p_month_day: null,
-    p_start: '2026-12-09', p_end: null, p_today: TODAY, p_habit: true });
-  assert.deepEqual(upcoming({ kind: a.p_kind, every: a.p_every, weekdays: a.p_weekdays, month_day: null, end_date: null }, a.p_start, 2), ['2026-12-09', '2026-12-14']);
-  assert.equal(p.preview[0], '1. Изменить повтор „Созвон команды“: каждую неделю: ср, чт, пт → каждую неделю: пн, ср · следующий раз — ср 9 дек. · привычка сохраняется · открытых копий нет');
+    p_start: '2026-12-07', p_end: null, p_today: TODAY, p_habit: true });
+  assert.deepEqual(upcoming({ kind: a.p_kind, every: a.p_every, weekdays: a.p_weekdays, month_day: null, end_date: null }, a.p_start, 2), ['2026-12-07', '2026-12-09']);
+  assert.equal(p.preview[0], '1. Изменить повтор „Созвон команды“: каждую неделю: ср, чт, пт → каждую неделю: пн, ср · следующий раз — пн 7 дек. · привычка сохраняется · открытых копий нет');
 });
 
-test('з) раз в 2 недели, пт → чт: 10 дек. — «пустая» неделя, следующая чт 17 дек.', () => {
-  const p = okPlan(up(repeats({ every: 2, weekdays: [5], next_date: '2026-12-04', anchor_date: '2026-11-20' }), { weekdays: [4] }));
-  assert.equal(rpcArgs(p.writes)[0].p_every, 2);
-  assert.match(p.preview[0], /следующий раз — чт 17 дек\./);
+/** Две ближайшие даты после записи правила через RPC. */
+const twoDates = (p: Plan) => {
+  const [a] = rpcArgs(okPlan(p).writes);
+  return upcoming({ kind: a.p_kind, every: a.p_every, weekdays: a.p_weekdays, month_day: a.p_month_day, end_date: a.p_end }, a.p_start, 2);
+};
+
+test('з) раз в 2 недели, пт → чт: следующая чт 3 дек., затем 17 дек.', () => {
+  const p = up(repeats({ every: 2, weekdays: [5], next_date: '2026-12-04', anchor_date: '2026-11-20' }), { weekdays: [4] });
+  assert.deepEqual(twoDates(p), ['2026-12-03', '2026-12-17']);
+  assert.match(okPlan(p).preview[0], /следующий раз — чт 3 дек\./);
+});
+
+test('Смена дня не перескакивает период: месяц, раз в 2 месяца, отложенная неделя; день уже прошёл — следующий период', () => {
+  const monthly = (day: number, next: string, every = 1) => repeats({ kind: 'monthly', every, weekdays: null, month_day: day, next_date: next, anchor_date: next });
+  assert.deepEqual(twoDates(up(monthly(26, '2026-12-26'), { month_day: 20 })), ['2026-12-20', '2027-01-20']);
+  assert.deepEqual(twoDates(up(monthly(15, '2026-12-15', 2), { month_day: 10 })), ['2026-12-10', '2027-02-10']);
+  // Пауза до января сохраняется.
+  assert.equal(twoDates(up(repeats({ weekdays: [3], next_date: '2027-01-13' }), { weekdays: [5] }))[0], '2027-01-15');
+  // Не раньше завтра: пн этой недели (сегодня) уже не берётся, копия на сегодня не появляется.
+  const now = okPlan(up(repeats({ weekdays: [5], next_date: '2026-12-04' }), { weekdays: [1] }));
+  assert.equal(rpcArgs(now.writes)[0].p_start, '2026-12-01');
+  assert.match(now.preview[0], /следующий раз — пн 7 дек\./);
+  // Только every, смена типа и явный start — как раньше.
+  assert.equal(rpcArgs(okPlan(up(repeats(), { every: 2 })).writes)[0].p_start, '2026-12-09');
+  assert.equal(rpcArgs(okPlan(up(repeats(), { kind: 'monthly', month_day: 5 })).writes)[0].p_start, '2026-12-09');
+  assert.equal(rpcArgs(okPlan(up(repeats(), { weekdays: [1], start: '2026-12-20' })).writes)[0].p_start, '2026-12-20');
 });
 
 test('и) «после выполнения» с открытой копией: правило пишется напрямую, next_date пустая, второй копии нет; start — ошибка', () => {
@@ -170,8 +192,8 @@ test('к) название: совпадавшая копия меняется, 
   const p = okPlan(up(s, { title: 'Планёрка', evening: true }));
   assert.deepEqual(updates(p.writes).map((u) => [u.id, u.changes]), [
     ['tpl', { title: 'Планёрка', when_evening: true }], ['c1', { title: 'Планёрка', when_evening: true }], ['c2', { when_evening: true }]]);
-  assert.match(p.preview[0], /открытая копия на 27 нояб\. тоже меняется/);
-  assert.match(p.preview[0], /в копии на 30 нояб\. своё название, не трогаю/);
+  assert.match(p.preview[0], / · открытая копия на 27 нояб\. тоже меняется · открытая копия на 30 нояб\. тоже меняется, кроме названия: там своё$/);
+  assert.match(okPlan(up(s, { title: 'Планёрка' })).preview[0], / · открытую копию на 30 нояб\. не трогаю: там своё название$/);
   assert.deepEqual(updates(okPlan(up(s, { title: 'Планёрка', open_copy: false })).writes).map((u) => u.id), ['tpl']);
   const n = okPlan(up(s, { notes_append: 'Повестка' }));
   assert.deepEqual(updates(n.writes).map((u) => [u.id, u.changes.notes, u.notes!.on_change]), [

@@ -22,6 +22,13 @@ export function supabaseDb(sb: Client): Db {
       if (error) return fail(error, 'изменение не прошло');
       return data?.length ? {} : { error: 'строка не найдена или нет доступа' };
     },
+    async readNotes(table: 'tasks' | 'projects', id: string) {
+      // 0 строк — не «пустая заметка», а ошибка: строку удалили или RLS не пустил. Иначе правка затёрла бы чужой текст.
+      const { data, error } = await sb.from(table).select('notes').eq('id', id).is('deleted_at', null);
+      if (error) return { error: fail(error, 'заметка не прочитана').error! };
+      const notes = data?.[0]?.notes;
+      return typeof notes === 'string' ? { notes } : { error: 'строка не найдена, удалена или нет доступа' };
+    },
     async rpc(fn: 'set_repeat' | 'stop_repeat', args: SetRepeatArgs | { p_task: string }) {
       const { error } = await sb.rpc(fn, args as Record<string, unknown>);
       return error ? fail(error, `${fn} не прошёл`) : {};
@@ -31,5 +38,5 @@ export function supabaseDb(sb: Client): Db {
         .eq('repeat_template_id', templateId).is('new_seen_at', null).gte('created_at', since);
       return error ? fail(error, 'отметка копий не прошла') : {};
     },
-  } as Db;
+  };
 }

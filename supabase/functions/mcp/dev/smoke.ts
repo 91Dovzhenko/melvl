@@ -2,7 +2,7 @@
 // Поднимает заглушку PostgREST с выдуманными строками, подписывает тестовый токен ES256 своим ключом,
 // запускает функцию и вызывает OAuth-discovery и инструменты по протоколу MCP.
 // Запуск (из supabase/functions/mcp): deno run -A --config deno.json dev/smoke.ts
-import { MOCK_ROWS, WRITES } from './mock-data.ts';
+import { FRESH, MOCK_ROWS, SAVED, WRITES } from './mock-data.ts';
 
 const MOCK_PORT = 54399, FN_PORT = 54398;
 const SUPABASE_URL = `http://127.0.0.1:${MOCK_PORT}`;
@@ -36,9 +36,17 @@ const mock = Deno.serve({ port: MOCK_PORT, hostname: '127.0.0.1', onListen() {} 
   if (req.method === 'PATCH') {
     const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
     const body = await req.json();
+    if (id) SAVED[id] = body;
     WRITES.push(`update ${table} ${id || 'copies'} ${Object.keys(body).join(',')}`);
     // 't-rls' — как будто RLS не пустил: 0 строк.
     return Response.json(id && id !== 't-rls' ? [{ id }] : []);
+  }
+  const one = url.searchParams.get('id');
+  if (one?.startsWith('eq.')) { // чтение одной строки перед записью: свежая версия, фильтр по удалению, RLS
+    const id = one.slice(3);
+    const row = FRESH[id] ?? ((MOCK_ROWS as unknown as Record<string, { id: string }[]>)[table] ?? []).find((r) => r.id === id);
+    const hidden = !row || id === 't-rls' || (url.searchParams.get('deleted_at') === 'is.null' && (row as { deleted_at?: unknown }).deleted_at);
+    return Response.json(hidden ? [] : [row]);
   }
   const rows = (MOCK_ROWS as Record<string, unknown[]>)[table] ?? [];
   if ((req.headers.get('accept') ?? '').includes('vnd.pgrst.object')) return Response.json(rows[0] ?? null);
@@ -161,6 +169,15 @@ try {
   const rls = await call('melvl_apply', { operations: [{ op: 'update_task', task: 't4', title: 'Х' }, { op: 'update_task', task: 't-rls', title: 'Y' }, { op: 'delete_task', task: 't4' }], dry_run: false });
   check('запись упала на середине → стоп: выполнено 1, упала №2, не выполнено 1', rls.isError && rls.data?.done?.length === 1 && rls.data?.failed?.op === 2 && rls.data?.not_done?.length === 1, JSON.stringify(rls.raw).slice(0, 400));
   WRITES.length = 0;
+
+  // 4в. Заметки (35_ТЗ): правка от свежего текста; строка исчезла после снимка — ошибка, а не пустая заметка.
+  const note = await call('melvl_apply', { operations: [{ op: 'update_project', project: 'p2', notes_append: 'Маска' }], dry_run: false });
+  check('notes_append: правка, внесённая после снимка, не потеряна', !note.isError && SAVED.p2?.notes === 'Билеты\nПравка руками\nМаска', JSON.stringify(SAVED.p2 ?? note.raw));
+  WRITES.length = 0;
+  for (const [id, why] of [['t-rls', 'нет доступа'], ['t-late', 'удалена после снимка']]) {
+    const gone = await call('melvl_apply', { operations: [{ op: 'update_task', task: id, notes_append: 'Х' }], dry_run: false });
+    check(`заметка: ${why} → ошибка и стоп, записи нет`, gone.isError && /не найдена, удалена или нет доступа/.test(gone.data?.failed?.error ?? '') && WRITES.length === 0, JSON.stringify(gone.raw).slice(0, 300) + WRITES.join('; '));
+  }
 
   // 5. Запросы к базе — с токеном пользователя и publishable-ключом.
   check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));

@@ -14,7 +14,7 @@ export const MOCK_ROWS = {
   areas: [{ id: 'a1', name: 'Хобби', sort_order: 1, deleted_at: null, daily_limit_min: 120 }],
   projects: [
     { id: 'p1', area_id: 'a1', name: 'Скворечник', notes: '', default_skill_id: 's1', is_quest: true, quest_estimate_min: 300, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: 60 },
-    { id: 'p2', area_id: null, name: 'Поездка на море', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: null },
+    { id: 'p2', area_id: null, name: 'Поездка на море', notes: 'Билеты', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null, daily_limit_min: null },
   ],
   skills: [{ id: 's1', name: 'Столярка', branch: 'creator', icon: '', active: true, sort_order: 1, deleted_at: null }],
   tasks: [
@@ -24,9 +24,19 @@ export const MOCK_ROWS = {
     row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
     row({ id: 't-rls', title: 'Чужая по RLS', sort_order: 9 }),
+    row({ id: 't-late', title: 'Удалят после снимка', notes: 'Было', sort_order: 10 }),
   ],
   repeat_rules: [{ task_id: 'tpl', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true }],
   settings: [{ log_mode: 'manual' }],
 };
 
 export const WRITES: string[] = [];
+
+/** Тело последнего изменения строки по id. */
+export const SAVED: Record<string, Record<string, unknown>> = {};
+
+/** Строки, которые «поменялись» между снимком и записью: так их видит чтение по id. */
+export const FRESH: Record<string, { id: string } & Record<string, unknown>> = {
+  p2: { id: 'p2', notes: 'Билеты\nПравка руками', deleted_at: null },
+  't-late': { id: 't-late', notes: 'Было', deleted_at: at(T) },
+};

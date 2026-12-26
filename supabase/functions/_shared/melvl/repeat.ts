@@ -71,6 +71,9 @@ export function resumeDate(r: RepeatRule, from: string, lastDone: string | null)
   return repeatNext(r.kind, e, r.weekdays, r.month_day, r.anchor_date ?? from, addDays(from, -1));
 }
 
+/** Начало периода с датой d: понедельник недели (weekly) или 1-е число месяца (monthly). */
+export const periodStart = (kind: 'weekly' | 'monthly', d: string) => (kind === 'weekly' ? mondayOf(d) : `${d.slice(0, 8)}01`);
+
 /** Ближайшие даты по правилу, начиная с start (для подсказки в окне). */
 export function upcoming(r: Pick<RepeatRule, 'kind' | 'every' | 'weekdays' | 'month_day' | 'end_date'>, start: string, n = 4) {
   if (r.kind === 'after_completion') return [];
