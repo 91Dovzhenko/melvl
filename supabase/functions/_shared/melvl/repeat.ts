@@ -46,6 +46,31 @@ export function repeatFirst(kind: RepeatKind, every: number, weekdays: number[] 
   return repeatNext(kind, every, weekdays, monthDay, start, addDays(start, -1));
 }
 
+/** Прибавить месяцы, как Postgres: 31 янв. + 1 месяц = последний день февраля. */
+function addMonths(d: string, n: number) {
+  const x = parseISO(d);
+  const y = x.getFullYear(), m = x.getMonth() + n;
+  return iso(new Date(y, m, Math.min(x.getDate(), lastDay(y, m))));
+}
+
+/**
+ * Закончившееся правило продлили (35_ТЗ, 3.2 п. 6): ближайшая дата того же ряда, не раньше from.
+ * «После выполнения» — интервал от последнего выполнения (lastDone), но не раньше from.
+ */
+export function resumeDate(r: RepeatRule, from: string, lastDone: string | null): string | null {
+  const e = Math.max(r.every || 1, 1);
+  if (r.kind === 'after_completion') {
+    if (!lastDone) return from;
+    const d = r.unit === 'month' ? addMonths(lastDone, e) : addDays(lastDone, r.unit === 'week' ? 7 * e : e);
+    return d < from ? from : d;
+  }
+  if (r.kind === 'daily') {
+    const a = r.anchor_date ?? from;
+    return a >= from ? a : addDays(a, Math.ceil(daysBetween(a, from) / e) * e);
+  }
+  return repeatNext(r.kind, e, r.weekdays, r.month_day, r.anchor_date ?? from, addDays(from, -1));
+}
+
 /** Ближайшие даты по правилу, начиная с start (для подсказки в окне). */
 export function upcoming(r: Pick<RepeatRule, 'kind' | 'every' | 'weekdays' | 'month_day' | 'end_date'>, start: string, n = 4) {
   if (r.kind === 'after_completion') return [];

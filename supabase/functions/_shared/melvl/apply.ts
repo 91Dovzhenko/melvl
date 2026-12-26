@@ -1,4 +1,4 @@
-// melvl_apply без сети (30_ТЗ, 2.3): проверка пакета, разрешение ref, записи для каждой операции,
+// melvl_apply без сети (30_ТЗ, 2.3; 35_ТЗ — заметки, update_repeat, завершение проекта): проверка пакета, разрешение ref, записи для каждой операции,
 // предпросмотр строками и предупреждения. На вход — снимок данных, на выход — список вставок, изменений и RPC.
 // Запись в базу здесь не делается: при dry_run сервер возвращает только preview / warnings.
 import type { Area, LogMode, Project, RepeatKind, RepeatRule, RepeatUnit, Skill, Snapshot, Task } from './types.ts';
@@ -7,7 +7,8 @@ import { LONG_TASK_MIN, REPEAT_EVERY_MAX } from './constants.ts';
 import { completeFields, logNowTargets } from './logbook.ts';
 import { areaTasksOf, isOver, projectLimit, projectTasksOf } from './limits.ts';
 import { daySum, orderAfter } from './views.ts';
-import { describe, repeatFirst, repeatNext } from './repeat.ts';
+import { describe, repeatFirst, repeatNext, resumeDate } from './repeat.ts';
+import { applyNotesEdit, NOTE_FIELDS, NOTES_CHANGED, notesPreview, notesVersion, parseNotesEdit, type NotesEdit } from './notes.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
   type Parsed,
@@ -17,6 +18,15 @@ import {
 
 export type Operation = { op: string } & Record<string, unknown>;
 export type TableName = 'tasks' | 'projects' | 'areas';
+/** Что можно менять: у repeat_rules ключ — task_id, а не id. */
+export type UpdateTable = TableName | 'repeat_rules';
+
+/**
+ * Заметка в записи посчитана от текста base. Перед записью текст перечитывается; если он уже другой:
+ * reapply — применить правку к свежему тексту, fail — остановиться (замена целиком),
+ * skip — не трогать заметку (открытая копия повтора: её только что поправили руками).
+ */
+export type NotesGuard = { base: string; on_change: 'reapply'; edit: NotesEdit } | { base: string; on_change: 'fail' | 'skip' };
 
 export type SetRepeatArgs = {
   p_task: string; p_kind: RepeatKind; p_every: number; p_unit: RepeatUnit | null; p_weekdays: number[] | null;
@@ -26,7 +36,7 @@ export type SetRepeatArgs = {
 /** Одна запись в базу. op — номер операции (с 1). */
 export type Write =
   | { op: number; kind: 'insert'; table: TableName; row: Record<string, unknown> }
-  | { op: number; kind: 'update'; table: TableName; id: string; changes: Record<string, unknown> }
+  | { op: number; kind: 'update'; table: UpdateTable; id: string; changes: Record<string, unknown>; notes?: NotesGuard }
   /** set_repeat: после RPC копиям, созданным этим вызовом, ставится new_seen_at — как в приложении (не «новые»). */
   | { op: number; kind: 'rpc'; fn: 'set_repeat'; args: SetRepeatArgs; mark_seen: true }
   | { op: number; kind: 'rpc'; fn: 'stop_repeat'; args: { p_task: string } };
@@ -43,9 +53,10 @@ export type PlanContext = { now: Date; newId?: () => string };
 
 const TASK_FIELDS = ['title', 'notes', 'when', 'estimate', 'skill', 'project', 'area', 'inbox'];
 const PROJECT_FIELDS = ['name', 'area', 'notes', 'default_skill', 'is_quest', 'quest_estimate', 'daily_limit'];
+const RULE_FIELDS = ['kind', 'every', 'unit', 'weekdays', 'month_day', 'start', 'end', 'habit'];
 const FIELDS: Record<string, string[]> = {
   create_task: [...TASK_FIELDS, 'ref'],
-  update_task: ['task', ...TASK_FIELDS],
+  update_task: ['task', ...TASK_FIELDS, ...NOTE_FIELDS],
   complete_task: ['task'],
   cancel_task: ['task'],
   reopen_task: ['task'],
@@ -53,10 +64,13 @@ const FIELDS: Record<string, string[]> = {
   move_to_logbook: [],
   make_project: ['task', ...PROJECT_FIELDS, 'ref'],
   create_project: [...PROJECT_FIELDS, 'ref'],
-  update_project: ['project', ...PROJECT_FIELDS],
+  update_project: ['project', ...PROJECT_FIELDS, ...NOTE_FIELDS],
+  complete_project: ['project', 'open_tasks'],
+  reopen_project: ['project'],
   create_area: ['name', 'daily_limit', 'ref'],
   update_area: ['area', 'name', 'daily_limit'],
-  set_repeat: ['task', 'kind', 'every', 'unit', 'weekdays', 'month_day', 'start', 'end', 'habit'],
+  set_repeat: ['task', ...RULE_FIELDS],
+  update_repeat: ['task', 'title', 'estimate', 'skill', 'project', 'area', 'inbox', 'evening', ...NOTE_FIELDS, ...RULE_FIELDS, 'open_copy'],
   stop_repeat: ['task'],
 };
 export const OPERATIONS = Object.keys(FIELDS);
@@ -79,6 +93,21 @@ function whenText(t: Pick<Task, 'when_date' | 'when_evening' | 'someday'>, today
   if (t.when_date === today && t.when_evening) return 'сегодня вечером';
   return dayLabel(t.when_date, today);
 }
+
+/** Поля содержимого, которые правка повтора переносит в открытую копию (35_ТЗ, 3.3): группа меняется целиком. */
+const COPY_GROUPS: { fields: (keyof Task)[]; own: string }[] = [
+  { fields: ['title'], own: 'своё название' },
+  { fields: ['notes'], own: 'своя заметка' },
+  { fields: ['estimate_min'], own: 'своя оценка' },
+  { fields: ['skill_id', 'no_skill'], own: 'свой навык' },
+  { fields: ['project_id', 'area_id'], own: 'своё место' },
+  { fields: ['when_evening'], own: 'своё «Вечером»' },
+];
+
+/** Копия, которую создаст RPC в этом же пакете: настоящего id у неё ещё нет, менять её по id нельзя. */
+const SIM_COPY = 'copy:';
+const isSimulated = (t: Task) => t.id.startsWith(SIM_COPY);
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // ───────────── Планировщик ─────────────
 
@@ -139,7 +168,8 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     const allowed = FIELDS[name];
     if (!allowed) { errors.push({ op: n, message: `неизвестная операция ${JSON.stringify(o.op)}. Можно: ${OPERATIONS.join(', ')}` }); continue; }
     for (const k of Object.keys(o)) {
-      if (k !== 'op' && !allowed.includes(k)) err(k === 'ref' ? `у операции ${name} не бывает ref` : `неизвестное поле «${k}»`);
+      if (k !== 'op' && !allowed.includes(k)) err(k === 'ref' ? `у операции ${name} не бывает ref`
+        : k === 'when' && name === 'update_repeat' ? 'у шаблона повтора нет when: следующую дату меняет start («Следующий раз»)' : `неизвестное поле «${k}»`);
     }
     const has = (k: string) => k in o && o[k] !== undefined;
     const take = <T,>(p: Parsed<T>): T | undefined => { if (p.ok) return p.value; err(p.error); return undefined; };
@@ -201,11 +231,30 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       return p?.default_skill_id ? `навык: из проекта (${skillName(p.default_skill_id)})` : 'навык: из проекта (у проекта нет)';
     };
 
-    /** Общие поля задачи (create_task / update_task). */
-    const taskFields = () => {
+    /** Правка заметки существующей строки (35_ТЗ, 2.2): новый текст, строки предпросмотра и сверка при записи. */
+    const notesChange = (table: 'tasks' | 'projects', row: Task | Project) => {
+      const e = take(parseNotesEdit(o));
+      if (!e) return undefined;
+      if (e.mode === 'full') {
+        // Версия — от заметки из снимка, а не от результата прошлых операций. Строка создана в этом же пакете — сверять не с чем.
+        const read = (snap[table] as (Task | Project)[]).find((x) => x.id === row.id);
+        if (read && o.notes_version === undefined && read.notes) {
+          err('notes заменяет заметку целиком, а старая не пустая: нужен notes_version из последнего чтения (или notes_append / notes_prepend / notes_replace)');
+          return undefined;
+        }
+        if (read && o.notes_version !== undefined && o.notes_version !== notesVersion(read.notes)) { err(NOTES_CHANGED); return undefined; }
+      }
+      const text = take(applyNotesEdit(row.notes, e));
+      if (text === undefined) return undefined;
+      const guard: NotesGuard = e.mode === 'full' ? { base: row.notes, on_change: 'fail' } : { base: row.notes, on_change: 'reapply', edit: e };
+      return { text, parts: notesPreview(row.notes, text, e), guard };
+    };
+
+    /** Общие поля задачи (create_task / update_task / update_repeat). Заметка существующей задачи — через notesChange. */
+    const taskFields = (existing = false) => {
       const f: Partial<Task> = {};
       if (has('title')) { const v = take(parseTitle(o.title, 'title')); if (v !== undefined) f.title = v; }
-      if (has('notes')) { const v = take(parseNotes(o.notes)); if (v !== undefined) f.notes = v; }
+      if (has('notes') && !existing) { const v = take(parseNotes(o.notes)); if (v !== undefined) f.notes = v; }
       if ('when' in o) { const v = take(parseWhen(o.when, today)); if (v) Object.assign(f, v); }
       if ('estimate' in o) { const v = take(parseEstimate(o.estimate)); if (v !== undefined) f.estimate_min = v; }
       if (has('skill')) { const v = take(parseSkill(o.skill, st.skills)); if (v) Object.assign(f, v); }
@@ -218,7 +267,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     const projectFields = (cur: Project | null) => {
       const f: Partial<Project> = {};
       if (has('name')) { const v = take(parseTitle(o.name, 'name')); if (v !== undefined) f.name = v; }
-      if (has('notes')) { const v = take(parseNotes(o.notes)); if (v !== undefined) f.notes = v; }
+      if (has('notes') && !cur) { const v = take(parseNotes(o.notes)); if (v !== undefined) f.notes = v; }
       if ('area' in o) {
         if (o.area === null) f.area_id = null;
         else { const a = lookup(o.area, 'area', 'area'); if (a) f.area_id = a.id; }
@@ -263,19 +312,58 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         writes.push({ op: n, kind: 'insert', table, row: payload });
       });
     };
-    const update = (table: TableName, id: string, changes: Record<string, unknown>) => {
+    const update = (table: TableName, id: string, changes: Record<string, unknown>, notes?: NotesGuard) => {
       effects.push(() => {
         const row = (st[table] as (Task | Project | Area)[]).find((x) => x.id === id);
         if (row) Object.assign(row, changes);
-        writes.push({ op: n, kind: 'update', table, id, changes });
+        writes.push({ op: n, kind: 'update', table, id, changes, ...(notes ? { notes } : {}) });
       });
+    };
+
+    const stopRepeat = (t: Task) => {
+      effects.push(() => {
+        writes.push({ op: n, kind: 'rpc', fn: 'stop_repeat', args: { p_task: t.id } });
+        st.rules = st.rules.filter((r) => r.task_id !== t.id);
+        Object.assign(t, { is_template: false, is_habit: false });
+      });
+    };
+
+    /** Правило повтора из полей операции. cur — текущее: чего нет в операции, берётся из него (update_repeat). */
+    const ruleFields = (cur: RepeatRule | null) => {
+      const kinds: RepeatKind[] = ['after_completion', 'daily', 'weekly', 'monthly'];
+      const kind = (cur && !has('kind') ? cur.kind : o.kind) as RepeatKind;
+      if (!kinds.includes(kind)) err(`kind: одно из ${kinds.join(', ')}`);
+      const same = cur?.kind === kind ? cur : null;
+      let every = cur?.every ?? 1;
+      if (has('every')) {
+        if (typeof o.every === 'number' && Number.isInteger(o.every) && o.every >= 1 && o.every <= REPEAT_EVERY_MAX) every = o.every;
+        else err(`every: целое от 1 до ${REPEAT_EVERY_MAX}`);
+      }
+      let unit: RepeatUnit | null = null;
+      if (kind === 'after_completion') {
+        unit = (has('unit') ? o.unit : same?.unit ?? 'day') as RepeatUnit;
+        if (!['day', 'week', 'month'].includes(unit)) err('unit: day, week или month');
+      } else if (has('unit')) err('unit — только для after_completion');
+      let weekdays: number[] | null = null;
+      if (kind === 'weekly') {
+        const w = has('weekdays') ? o.weekdays : same?.weekdays;
+        if (!Array.isArray(w) || !w.length || w.some((x) => !Number.isInteger(x) || x < 1 || x > 7)) err('weekdays: непустой список чисел 1–7 (1 = пн … 7 = вс)');
+        else weekdays = [...new Set(w as number[])].sort();
+      } else if (has('weekdays')) err('weekdays — только для weekly');
+      let month_day: number | null = null;
+      if (kind === 'monthly') {
+        const d = has('month_day') ? o.month_day : same?.month_day;
+        if (typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 31) month_day = d;
+        else err('month_day: число месяца 1–31');
+      } else if (has('month_day')) err('month_day — только для monthly');
+      return { kind, every, unit, weekdays, month_day };
     };
 
     /** Задача для операций, кроме update/make_project: не шаблон повтора, если не сказано иное. */
     const taskArg = (allowTemplate: boolean) => {
       if (!has('task')) { err('task: нужен id задачи'); return undefined; }
       const t = lookup(o.task, 'task', 'task');
-      if (t && t.is_template && !allowTemplate) { err(`${q(t.title)} — шаблон повтора: отметки ставятся копиям, правило меняется через set_repeat`); return undefined; }
+      if (t && t.is_template && !allowTemplate) { err(`${q(t.title)} — шаблон повтора: отметки ставятся копиям, сам повтор меняется через update_repeat`); return undefined; }
       return t;
     };
 
@@ -316,19 +404,21 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       case 'update_task': {
         if (!has('task')) { err('task: нужен id задачи'); break; }
         const t = lookup(o.task, 'task', 'task');
-        if (t?.is_template) err(`${q(t.title)} — шаблон повтора: его меняет set_repeat`);
-        const f = taskFields();
+        if (t?.is_template) err(`${q(t.title)} — шаблон повтора: его меняет update_repeat`);
+        const f = taskFields(true);
+        const note = t ? notesChange('tasks', t) : undefined;
+        if (note) f.notes = note.text;
         if (!Object.keys(f).length && !opErrors.length) err('нечего менять: укажите хотя бы одно поле');
         if (opErrors.length || !t) break;
         const changes: Record<string, unknown> = { ...f };
         if ('when_date' in f && f.when_date !== t.when_date) changes.when_set_at = f.when_date ? now : null;
-        update('tasks', t.id, changes);
+        update('tasks', t.id, changes, note?.guard);
         if (has('estimate')) estimated.add(t.id);
         if (f.when_date) touchedDays.add(f.when_date);
         if (t.when_date) touchedDays.add(t.when_date);
         const parts: string[] = [];
         if (f.title !== undefined && f.title !== t.title) parts.push(`название → ${q(f.title)}`);
-        if (f.notes !== undefined) parts.push(f.notes ? 'заметка заменена' : 'заметка очищена');
+        if (note) parts.push(...note.parts);
         if ('when' in o && f.when_date !== undefined) parts.push(`когда → ${whenText(f as Task, today)}`);
         if ('estimate_min' in f) parts.push(`оценка → ${f.estimate_min === null ? 'без оценки' : fmtMin(f.estimate_min!)}`);
         if ('project_id' in f) parts.push(`место → ${placeText(f as Task)}`);
@@ -432,16 +522,18 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       case 'update_project': {
         const p = has('project') ? lookup(o.project, 'project', 'project') : (err('project: нужен id проекта'), undefined);
         const f = projectFields(p ?? null);
+        const note = p ? notesChange('projects', p) : undefined;
+        if (note) f.notes = note.text;
         if (!Object.keys(f).length && !opErrors.length) err('нечего менять: укажите хотя бы одно поле');
         if (opErrors.length || !p) break;
         const changes: Record<string, unknown> = { ...f };
         // Перенос в другую область — в конец её проектов.
         if ('area_id' in f && f.area_id !== p.area_id) changes.sort_order = endOfProjects(f.area_id ?? null);
-        update('projects', p.id, changes);
+        update('projects', p.id, changes, note?.guard);
         const parts: string[] = [];
         if (f.name !== undefined && f.name !== p.name) parts.push(`название → ${q(f.name)}`);
         if ('area_id' in f) parts.push(`область → ${f.area_id ? q(areaName(f.area_id)) : 'без области'}`);
-        if (f.notes !== undefined) parts.push(f.notes ? 'заметка заменена' : 'заметка очищена');
+        if (note) parts.push(...note.parts);
         parts.push(...projectProps({ ...p, ...f }, f));
         lines.push(`Изменить проект ${q(p.name)}: ${parts.join(' · ')}`);
         break;
@@ -476,30 +568,11 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
 
       case 'set_repeat': {
         const t = has('task') ? lookup(o.task, 'task', 'task') : (err('task: нужен id задачи или ref'), undefined);
-        const kinds: RepeatKind[] = ['after_completion', 'daily', 'weekly', 'monthly'];
-        const kind = o.kind as RepeatKind;
-        if (!kinds.includes(kind)) err(`kind: одно из ${kinds.join(', ')}`);
-        let every = 1;
-        if (has('every')) {
-          if (typeof o.every === 'number' && Number.isInteger(o.every) && o.every >= 1 && o.every <= REPEAT_EVERY_MAX) every = o.every;
-          else err(`every: целое от 1 до ${REPEAT_EVERY_MAX}`);
-        }
-        let unit: RepeatUnit | null = null;
-        if (kind === 'after_completion') {
-          unit = (has('unit') ? o.unit : 'day') as RepeatUnit;
-          if (!['day', 'week', 'month'].includes(unit)) err('unit: day, week или month');
-        } else if (has('unit')) err('unit — только для after_completion');
-        let weekdays: number[] | null = null;
-        if (kind === 'weekly') {
-          const w = o.weekdays;
-          if (!Array.isArray(w) || !w.length || w.some((x) => !Number.isInteger(x) || x < 1 || x > 7)) err('weekdays: непустой список чисел 1–7 (1 = пн … 7 = вс)');
-          else weekdays = [...new Set(w as number[])].sort();
-        } else if (has('weekdays')) err('weekdays — только для weekly');
-        let monthDay: number | null = null;
-        if (kind === 'monthly') {
-          if (typeof o.month_day === 'number' && Number.isInteger(o.month_day) && o.month_day >= 1 && o.month_day <= 31) monthDay = o.month_day;
-          else err('month_day: число месяца 1–31');
-        } else if (has('month_day')) err('month_day — только для monthly');
+        // Копия действующего повтора — тоже «правило уже есть»: иначе у задачи появился бы второй повтор.
+        const ruled = t && st.rules.find((r) => r.task_id === t.id || (r.task_id === t.repeat_template_id && st.tasks.some((x) => x.id === r.task_id && !x.deleted_at)));
+        if (t && ruled) { err(`у ${q(t.title)} правило уже есть, меняйте через update_repeat`); break; }
+        const rule = ruleFields(null);
+        const { kind, every, unit, weekdays, month_day: monthDay } = rule;
         const start = has('start') ? take(parseDate(o.start, today, 'start')) : today;
         const end = 'end' in o && o.end !== null ? take(parseDate(o.end, today, 'end')) : null;
         if (start && end && end < start) err('end: окончание раньше начала');
@@ -523,7 +596,203 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const first = repeatFirst(kind, every, weekdays, monthDay, start);
         if (first && first <= today && (!end || first <= end)) extra.push('копия на сегодня появится сразу');
         else if (first && (!end || first <= end)) extra.push(`первая копия — ${dayLabel(first, today)}`);
-        lines.push(`Повторять ${q(t.title)}: ${describe({ kind, every, unit, weekdays, month_day: monthDay })} · ${extra.join(' · ')}`);
+        lines.push(`Повторять ${q(t.title)}: ${describe(rule)} · ${extra.join(' · ')}`);
+        break;
+      }
+
+      case 'update_repeat': {
+        const arg = has('task') ? lookup(o.task, 'task', 'task') : (err('task: нужен id шаблона или его копии'), undefined);
+        if (!arg) break;
+        const tpl = arg.is_template ? arg : st.tasks.find((x) => x.id === arg.repeat_template_id && x.is_template && !x.deleted_at);
+        const cur = tpl && st.rules.find((r) => r.task_id === tpl.id);
+        if (!tpl || !cur) {
+          err(arg.repeat_template_id ? `повтор задачи ${q(arg.title)} уже остановлен или удалён; включить заново — set_repeat` : `у задачи ${q(arg.title)} нет повтора; включить — set_repeat`);
+          break;
+        }
+        if (!Object.keys(o).some((k) => !['op', 'task', 'open_copy'].includes(k) && has(k)) && !opErrors.length) err('нечего менять: укажите хотя бы одно поле');
+
+        // ── Содержимое ──
+        const f = taskFields(true);
+        const note = notesChange('tasks', tpl);
+        if (note) f.notes = note.text;
+        if (has('evening')) { if (typeof o.evening === 'boolean') f.when_evening = o.evening; else err('evening: true или false'); }
+        if (has('open_copy') && typeof o.open_copy !== 'boolean') err('open_copy: true или false');
+        const touchCopies = o.open_copy !== false;
+
+        // ── Правило: новое поверх текущего ──
+        const rule = ruleFields(cur);
+        const start = has('start') ? take(parseDate(o.start, today, 'start')) : undefined;
+        if (start && start < today) err(`start: ${start} раньше сегодня`);
+        const end = !has('end') ? cur.end_date : o.end === null ? null : take(parseDate(o.end, today, 'end'));
+        if (start && end && end < start) err('end: окончание раньше начала');
+        let habit = cur.is_habit;
+        if (has('habit')) { if (typeof o.habit === 'boolean') habit = o.habit; else err('habit: true или false'); }
+        if (opErrors.length || end === undefined) break;
+
+        const copies = st.tasks.filter((c) => c.repeat_template_id === tpl.id && c.status === 'open' && !c.deleted_at && !c.logged_at);
+        const tomorrow = addDays(today, 1);
+        const copyToday = st.tasks.some((c) => c.repeat_template_id === tpl.id && c.repeat_date === today);
+        const ruleChanged = describe(rule) !== describe(cur);
+        const wasAfter = cur.kind === 'after_completion', isAfter = rule.kind === 'after_completion';
+        // Ждём отметки открытой копии: следующую дату поставит триггер базы. RPC здесь сразу создал бы вторую копию.
+        const waiting = isAfter && copies.length > 0 && (!wasAfter || !cur.next_date);
+        if (waiting && start) { err('start: есть открытая копия, следующая дата появится после её выполнения'); break; }
+        if (start === today && isAfter && copyToday) { err('start: копия на сегодня уже есть, возьмите завтра или позже'); break; }
+
+        // ── Следующая дата (35_ТЗ, 3.2). rpcStart — вызвать RPC с этой датой; null — писать правило напрямую ──
+        let rpcStart: string | null = null;
+        let next = cur.next_date;
+        if (waiting) next = null;
+        else if (ruleChanged || (start && (start !== cur.next_date || start === today))) {
+          const from = wasAfter ? (copies.length || (isAfter && copyToday) ? tomorrow : today) : copyToday ? tomorrow : today;
+          rpcStart = start ?? (cur.next_date ? (cur.next_date < today ? today : cur.next_date) : from);
+        } else if (!cur.next_date && cur.end_date && (!end || end > cur.end_date) && !(isAfter && copies.length)) {
+          // Правило закончилось, окончание продлили — продолжаем тот же ряд дат.
+          const doneDays = st.tasks.filter((c) => c.repeat_template_id === tpl.id && c.status === 'completed').map((c) => doneDayMoscow(c.completed_at)).sort();
+          rpcStart = resumeDate(cur, copyToday ? tomorrow : today, doneDays.at(-1) ?? null);
+        } else if (next && end && next > end) next = null;
+        if (rpcStart) {
+          const first = repeatFirst(rule.kind, rule.every, rule.weekdays, rule.month_day, rpcStart);
+          if (!first || (end && first > end)) { rpcStart = null; next = null; }
+        }
+        const args: SetRepeatArgs | null = rpcStart ? {
+          p_task: tpl.id, p_kind: rule.kind, p_every: rule.every, p_unit: rule.unit, p_weekdays: rule.weekdays, p_month_day: rule.month_day,
+          p_start: rpcStart, p_end: end, p_today: today, p_habit: habit,
+        } : null;
+        let created: string | null = null;
+        if (args) {
+          const sim = { tasks: st.tasks.map((t) => ({ ...t })), rules: st.rules };
+          created = simulateSetRepeat(sim, tpl.id, args, now);
+          next = sim.rules.find((r) => r.task_id === tpl.id)!.next_date;
+        }
+
+        // ── Что меняется в шаблоне и в открытых копиях ──
+        const content: Record<string, unknown> = {};
+        const groups = COPY_GROUPS.filter((g) => g.fields.some((k) => k in f && f[k] !== tpl[k]));
+        for (const g of groups) for (const k of g.fields) if (f[k] !== tpl[k]) content[k] = f[k];
+        const habitChanged = habit !== cur.is_habit;
+        const copyText: string[] = [];
+        const copyWrites: { id: string; changes: Record<string, unknown>; notes?: NotesGuard }[] = [];
+        for (const c of touchCopies ? copies : []) {
+          const changes: Record<string, unknown> = {};
+          const own: string[] = [];
+          for (const g of groups) {
+            if (g.fields.every((k) => c[k] === f[k])) continue;
+            if (g.fields.every((k) => c[k] === tpl[k])) { for (const k of g.fields) if (f[k] !== c[k]) changes[k] = f[k]; }
+            else own.push(g.own);
+          }
+          const habitMoves = habitChanged && c.is_habit !== habit;
+          const day = shortDate(c.when_date ?? c.repeat_date ?? today);
+          if (Object.keys(changes).length || habitMoves) copyText.push(`открытая копия на ${day} тоже меняется`);
+          else if (!own.length) copyText.push(`открытая копия на ${day} остаётся как есть`);
+          if (own.length) copyText.push(`в копии на ${day} ${own.join(', ')}, не трогаю`);
+          if (habitMoves && !args) changes.is_habit = habit; // с RPC флажок копий меняет сама база
+          if (!Object.keys(changes).length) continue;
+          if (isSimulated(c)) { err(`копия ${q(c.title)} появится только в этом же пакете: измените повтор отдельным пакетом, после записи этого`); break; }
+          if (c.when_date) touchedDays.add(c.when_date);
+          copyWrites.push({ id: c.id, changes, ...('notes' in changes ? { notes: { base: c.notes, on_change: 'skip' as const } } : {}) });
+        }
+        if (!copies.length) copyText.push('открытых копий нет');
+        else if (!touchCopies) copyText.push('открытые копии не трогаю');
+        // RPC меняет флажок у всех открытых копий; open_copy: false — возвращаем как было.
+        const habitBack = args && !touchCopies ? copies.filter((c) => c.is_habit !== habit).map((c) => ({ id: c.id, is_habit: c.is_habit })) : [];
+        if (opErrors.length) break;
+
+        // ── Записи: содержимое шаблона → копии → правило (копия от RPC должна получить уже новый текст) ──
+        const tplChanges = { ...content, ...(habitChanged && !args ? { is_habit: habit } : {}) };
+        if (Object.keys(tplChanges).length) update('tasks', tpl.id, tplChanges, 'notes' in content ? note?.guard : undefined);
+        for (const c of copyWrites) update('tasks', c.id, c.changes, c.notes);
+        if (args) {
+          effects.push(() => {
+            writes.push({ op: n, kind: 'rpc', fn: 'set_repeat', args, mark_seen: true });
+            simulateSetRepeat(st, tpl.id, args, now);
+          });
+          if (created) touchedDays.add(created);
+          for (const c of habitBack) update('tasks', c.id, { is_habit: c.is_habit });
+        } else {
+          const want: Partial<RepeatRule> = { ...(ruleChanged ? rule : {}), end_date: end, is_habit: habit, next_date: next };
+          const ruleChanges = Object.fromEntries(Object.entries(want).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cur[k as keyof RepeatRule])));
+          if (Object.keys(ruleChanges).length) {
+            effects.push(() => {
+              Object.assign(st.rules.find((r) => r.task_id === tpl.id)!, ruleChanges);
+              writes.push({ op: n, kind: 'update', table: 'repeat_rules', id: tpl.id, changes: ruleChanges });
+            });
+          }
+        }
+        if ('estimate_min' in content) estimated.add(tpl.id);
+
+        // ── Предпросмотр ──
+        const parts: string[] = [];
+        if (ruleChanged) parts.push(`${lowerFirst(describe(cur))} → ${lowerFirst(describe(rule))}`);
+        if ('title' in content) parts.push(`название → ${q(f.title!)}`);
+        if (note) parts.push(...note.parts);
+        if ('estimate_min' in content) parts.push(`оценка → ${f.estimate_min === null ? 'без оценки' : fmtMin(f.estimate_min!)}`);
+        const place = 'project_id' in content || 'area_id' in content;
+        if (place) parts.push(`место → ${placeText({ project_id: f.project_id ?? null, area_id: f.area_id ?? null })}`);
+        if ('skill_id' in content || 'no_skill' in content) {
+          parts.push('навык → ' + skillText({ skill_id: f.skill_id ?? null, no_skill: !!f.no_skill }, (place ? f.project_id : tpl.project_id) ?? null).replace(/^навык: /, ''));
+        }
+        if ('when_evening' in content) parts.push(f.when_evening ? 'новые копии — «Вечером»' : 'новые копии — не «Вечером»');
+        const endChanged = end !== cur.end_date;
+        const scheduled = !!args || ruleChanged || endChanged || habitChanged || next !== cur.next_date;
+        if (!Object.keys(content).length && !scheduled) {
+          lines.push(`Изменить повтор ${q(tpl.title)}: без изменений`);
+          break;
+        }
+        if (endChanged) parts.push(`окончание → ${end ? shortDate(end) : 'никогда'}`);
+        if (scheduled) {
+          if (created) parts.push('копия на сегодня появится сразу');
+          parts.push(next ? `следующий раз — ${dayLabel(next, today)}`
+            : isAfter && (waiting || copies.length || created) ? 'следующий раз — после выполнения открытой копии' : 'новых копий не будет');
+          if (habitChanged) parts.push(habit ? 'теперь привычка' : 'больше не привычка');
+          else if (habit) parts.push('привычка сохраняется');
+        }
+        lines.push(`Изменить повтор ${q(tpl.title)}: ${[...parts, ...copyText].join(' · ')}`);
+        break;
+      }
+
+      case 'complete_project': {
+        const p = has('project') ? lookup(o.project, 'project', 'project') : (err('project: нужен id проекта'), undefined);
+        const how = o.open_tasks;
+        if (has('open_tasks') && how !== 'completed' && how !== 'canceled') err('open_tasks: "completed" (отметить выполненными) или "canceled" (отменить)');
+        if (!p) break;
+        if (p.status !== 'open') { err(`проект ${q(p.name)} уже завершён`); break; }
+        const own = st.tasks.filter((t) => t.project_id === p.id && !t.deleted_at);
+        const templates = own.filter((t) => t.is_template);
+        const open = own.filter((t) => !t.is_template && t.status === 'open');
+        if (open.some(isSimulated)) { err(`в проекте ${q(p.name)} этот же пакет создаёт копию повтора: завершите проект отдельным пакетом, после записи этого`); break; }
+        const names = (list: Task[]) => list.map((t) => q(t.title)).join(', ');
+        if (open.length && !has('open_tasks')) {
+          err(`в проекте ${q(p.name)} есть открытые задачи (${open.length}): ${names(open)}. Спросите пользователя, отметить их выполненными (open_tasks: "completed") или отменить (open_tasks: "canceled")`);
+        }
+        if (opErrors.length) break;
+        const canceled = { status: 'canceled', completed_at: now };
+        // Повторы → задачи → проект последним: остановится посередине — проект в работе, его можно завершить ещё раз.
+        // Шаблон сначала отменяем, потом останавливаем: при сбое между записями он остаётся шаблоном
+        // и при повторной попытке снова будет отменён, а не попадёт в «отметить выполненными».
+        for (const t of templates) {
+          update('tasks', t.id, canceled);
+          stopRepeat(t);
+        }
+        for (const t of open) update('tasks', t.id, how === 'completed' ? completeFields(st.log_mode, now) : canceled);
+        update('projects', p.id, completeFields(st.log_mode, now));
+        const sum = open.reduce((m, t) => m + (t.estimate_min ?? 0), 0);
+        const parts = [`Завершить проект ${q(p.name)}`];
+        if (open.length) parts.push(`${how === 'completed' ? 'отметить выполненными' : 'отменить'}: ${names(open)}${sum ? ` (${fmtMin(sum)})` : ''}`);
+        if (templates.length) parts.push(`остановить ${templates.length === 1 ? 'повтор' : 'повторы'} ${names(templates)}`);
+        if (st.log_mode === 'immediately') parts.push('сразу в Журнал');
+        lines.push(parts.join(' · '));
+        break;
+      }
+
+      case 'reopen_project': {
+        const p = has('project') ? lookup(o.project, 'project', 'project') : (err('project: нужен id проекта'), undefined);
+        if (p && p.status === 'open') err(`проект ${q(p.name)} и так в работе`);
+        if (opErrors.length || !p) break;
+        update('projects', p.id, { status: 'open', completed_at: null, logged_at: null });
+        const closed = st.tasks.filter((t) => t.project_id === p.id && !t.deleted_at && !t.is_template && t.status !== 'open').length;
+        lines.push(`Вернуть в работу проект ${q(p.name)}${p.logged_at ? ' · из Журнала' : ''} · задачи и повторы остаются как есть`
+          + (closed ? `: ${closed} ${plural(closed, 'закрытая задача', 'закрытые задачи', 'закрытых задач')}, остановленные повторы не включаются` : ''));
         break;
       }
 
@@ -531,11 +800,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const t = has('task') ? lookup(o.task, 'task', 'task') : (err('task: нужен id задачи'), undefined);
         if (t && !t.is_template && !st.rules.some((r) => r.task_id === t.id)) err(`у задачи ${q(t.title)} нет повтора`);
         if (opErrors.length || !t) break;
-        effects.push(() => {
-          writes.push({ op: n, kind: 'rpc', fn: 'stop_repeat', args: { p_task: t.id } });
-          st.rules = st.rules.filter((r) => r.task_id !== t.id);
-          Object.assign(t, { is_template: false, is_habit: false });
-        });
+        stopRepeat(t);
         lines.push(`Остановить повтор ${q(t.title)} · шаблон станет обычной задачей без срока, уже созданные копии останутся`);
         break;
       }
@@ -550,7 +815,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     }
     for (const e of effects) e();
     if (ownsRef) refs.set(o.ref as string, { kind: decl!.kind, op: n, id: refId });
-    preview.push(...lines);
+    preview.push(...lines.map((l) => l.trimEnd()));
   }
 
   if (errors.length) return { ok: false, errors: errors.sort((a, b) => a.op - b.op) };
@@ -632,7 +897,7 @@ export function simulateSetRepeat(st: { tasks: Task[]; rules: RepeatRule[] }, ta
   }
   let created: string | null = null;
   if (!st.tasks.some((x) => x.repeat_template_id === taskId && x.repeat_date === nd)) {
-    st.tasks.push({ ...t, id: `copy:${taskId}:${nd}`, is_template: false, when_date: nd, someday: false, status: 'open',
+    st.tasks.push({ ...t, id: `${SIM_COPY}${taskId}:${nd}`, is_template: false, when_date: nd, someday: false, status: 'open',
       completed_at: null, logged_at: null, deadline: null, repeat_template_id: taskId, repeat_date: nd, is_habit: a.p_habit,
       created_at: now, when_set_at: now, new_seen_at: now });
     created = nd;

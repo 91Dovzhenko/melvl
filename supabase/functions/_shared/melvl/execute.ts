@@ -3,7 +3,8 @@
 // dry_run: true — только planBatch, Db не вызывается вовсе. dry_run: false — сначала та же проверка;
 // любая ошибка — ничего не пишем. Иначе записи по порядку; упала запись — стоп и отчёт: что выполнено, что нет.
 import type { Snapshot } from './types.ts';
-import { planBatch, type PlanContext, type PlanError, type SetRepeatArgs, type TableName, type Write } from './apply.ts';
+import { planBatch, type PlanContext, type PlanError, type SetRepeatArgs, type TableName, type UpdateTable, type Write } from './apply.ts';
+import { applyNotesEdit, NOTES_CHANGED } from './notes.ts';
 
 /** Ответ базы: error — текст ошибки (без содержимого задач), иначе успех. */
 export type DbResult = { error?: string };
@@ -11,7 +12,9 @@ export type DbResult = { error?: string };
 export interface Db {
   insert(table: TableName, row: Record<string, unknown>): Promise<DbResult>;
   /** Должно вернуть ошибку, если строка не найдена (RLS / удалена) — 0 изменённых строк. */
-  update(table: TableName, id: string, changes: Record<string, unknown>): Promise<DbResult>;
+  update(table: UpdateTable, id: string, changes: Record<string, unknown>): Promise<DbResult>;
+  /** Текст заметки прямо перед записью: правка куском считается от свежего текста (35_ТЗ, 2.2). */
+  readNotes(table: 'tasks' | 'projects', id: string): Promise<{ notes: string } | { error: string }>;
   rpc(fn: 'set_repeat', args: SetRepeatArgs): Promise<DbResult>;
   rpc(fn: 'stop_repeat', args: { p_task: string }): Promise<DbResult>;
   /** Копиям шаблона, созданным с момента since и ещё без отметки «видел», поставить new_seen_at = at (как store.setRepeat). */
@@ -70,7 +73,11 @@ export async function applyBatch(snap: Snapshot, operations: unknown, dryRun: bo
 
 async function run(db: Db, w: Write): Promise<DbResult> {
   if (w.kind === 'insert') return db.insert(w.table, w.row);
-  if (w.kind === 'update') return db.update(w.table, w.id, w.changes);
+  if (w.kind === 'update') {
+    const changes = await freshNotes(db, w);
+    if ('error' in changes) return { error: changes.error };
+    return Object.keys(changes.value).length ? db.update(w.table, w.id, changes.value) : {};
+  }
   if (w.fn === 'stop_repeat') return db.rpc('stop_repeat', w.args);
   const since = new Date(Date.now() - SEEN_SLACK_MS).toISOString();
   const r = await db.rpc('set_repeat', w.args);
@@ -79,4 +86,19 @@ async function run(db: Db, w: Write): Promise<DbResult> {
   // Ошибка отметки не отменяет повтор: правило уже записано, худшее — точка «новая» у копии.
   await db.markCopiesSeen(w.args.p_task, since, new Date().toISOString());
   return {};
+}
+
+/** Заметку могли поправить после чтения снимка: сверить и посчитать правку от свежего текста. Ошибка — без текста заметки. */
+async function freshNotes(db: Db, w: Extract<Write, { kind: 'update' }>): Promise<{ value: Record<string, unknown> } | { error: string }> {
+  if (!w.notes) return { value: w.changes };
+  const cur = await db.readNotes(w.table as 'tasks' | 'projects', w.id);
+  if ('error' in cur) return cur;
+  if (cur.notes === w.notes.base) return { value: w.changes };
+  if (w.notes.on_change !== 'reapply') {
+    if (w.notes.on_change === 'fail') return { error: NOTES_CHANGED };
+    const { notes: _own, ...rest } = w.changes;
+    return { value: rest };
+  }
+  const next = applyNotesEdit(cur.notes, w.notes.edit);
+  return next.ok ? { value: { ...w.changes, notes: next.value } } : { error: NOTES_CHANGED };
 }

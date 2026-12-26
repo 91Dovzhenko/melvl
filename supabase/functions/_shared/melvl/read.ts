@@ -8,6 +8,7 @@ import {
   byOrder, counts, isInbox, isListed, isToday, orderProjectTasks, planSums, projectsInMenuOrder, skillOf, todayDayTasks, todaySums,
 } from './views.ts';
 import { describe } from './repeat.ts';
+import { notesVersion } from './notes.ts';
 
 const LOG_MODE_TEXT: Record<string, string> = {
   immediately: 'сразу: выполненное уходит в Журнал при отметке',
@@ -17,6 +18,17 @@ const LOG_MODE_TEXT: Record<string, string> = {
 
 const est = (m: number | null) => (m === null || m === undefined ? null : fmtMin(m));
 const ref = (x: { id: string; name: string } | undefined | null) => (x ? { id: x.id, name: x.name } : null);
+
+/** Свойства проекта, одинаковые в обзоре и в view: project. */
+function projectProps(d: Snapshot, p: Project) {
+  const sk = p.default_skill_id ? d.skills.find((x) => x.id === p.default_skill_id) : undefined;
+  return {
+    area: ref(d.areas.find((a) => a.id === p.area_id && !a.deleted_at)),
+    default_skill: ref(sk),
+    quest: p.is_quest ? { estimate: est(p.quest_estimate_min) } : null,
+    daily_limit: est(p.daily_limit_min ?? null),
+  };
+}
 
 // ───────────── Обзор ─────────────
 
@@ -32,13 +44,12 @@ export function overview(d: Snapshot, today: string) {
     projects: projects.map((p) => {
       const tasks = d.tasks.filter((t) => t.project_id === p.id);
       const s = planSums(tasks, today, tomorrow);
-      const sk = p.default_skill_id ? d.skills.find((x) => x.id === p.default_skill_id) : undefined;
       return {
-        id: p.id, name: p.name, area: ref(areas.find((a) => a.id === p.area_id)),
-        notes: p.notes.length > NOTES_PREVIEW ? p.notes.slice(0, NOTES_PREVIEW) + '…' : p.notes,
-        default_skill: sk ? { id: sk.id, name: sk.name } : null,
-        quest: p.is_quest ? { estimate: est(p.quest_estimate_min) } : null,
-        daily_limit: est(p.daily_limit_min ?? null),
+        id: p.id, name: p.name,
+        // Целиком заметку отдаёт view: project (35_ТЗ, 2.1).
+        ...(p.notes.length > NOTES_PREVIEW
+          ? { notes: p.notes.slice(0, NOTES_PREVIEW) + '…', notes_truncated: true, notes_length: p.notes.length } : { notes: p.notes }),
+        ...projectProps(d, p),
         open_tasks: tasks.filter((t) => isListed(t) && t.status === 'open').length,
         hours: { today: fmtMin(s.today), tomorrow: fmtMin(s.tomorrow), total: fmtMin(s.total) },
       };
@@ -67,7 +78,7 @@ export function taskView(d: Snapshot, t: Task, today: string) {
       : { kind: 'none', label: 'без срока' };
   const tpl = t.repeat_template_id ? d.tasks.find((x) => x.id === t.repeat_template_id) : undefined;
   return {
-    id: t.id, title: t.title, notes: t.notes,
+    id: t.id, title: t.title, notes: t.notes, notes_version: notesVersion(t.notes),
     when,
     estimate: est(t.estimate_min),
     skill: t.skill_id ? { mode: 'own', name: sk.skill?.name ?? '?', id: t.skill_id }
@@ -161,14 +172,18 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       const p = d.projects.find((x) => x.id === q.project_id && !x.deleted_at);
       if (!q.project_id) return { ok: false, error: 'Для view = project нужен project_id' };
       if (!p) return { ok: false, error: `Проект не найден: ${q.project_id}` };
-      // Как экран проекта: открытые и выполненные, ещё не перенесённые в Журнал; порядок групп — приложения.
-      const own = d.tasks.filter((t) => t.project_id === p.id && live(t) && !t.logged_at && t.status !== 'canceled' && (done || t.status === 'open'));
+      // Как экран проекта: открытые и выполненные, ещё не перенесённые в Журнал (у проекта из Журнала — и перенесённые);
+      // порядок групп — приложения.
+      const own = d.tasks.filter((t) => t.project_id === p.id && live(t) && (!t.logged_at || !!p.logged_at) && t.status !== 'canceled' && (done || t.status === 'open'));
       const list = orderProjectTasks(own, d.tasks, d.rules, today);
       const s = planSums(d.tasks.filter((t) => t.project_id === p.id), today, addDays(today, 1));
       return {
         ok: true,
         data: {
-          view: 'Проект', project: { id: p.id, name: p.name, status: p.status === 'open' ? 'в работе' : 'завершён', daily_limit: est(p.daily_limit_min ?? null) },
+          view: 'Проект', project: {
+            id: p.id, name: p.name, status: p.status === 'open' ? 'в работе' : 'завершён',
+            notes: p.notes, notes_version: notesVersion(p.notes), ...projectProps(d, p),
+          },
           hours: { today: fmtMin(s.today), tomorrow: fmtMin(s.tomorrow), later: fmtMin(s.later), total: fmtMin(s.total) },
           count: list.length, tasks: view(list),
         },
@@ -216,13 +231,14 @@ export function listRepeats(d: Snapshot, today: string) {
       const p: Project | undefined = t.project_id ? d.projects.find((x) => x.id === t.project_id) : undefined;
       const a: Area | undefined = !p && t.area_id ? d.areas.find((x) => x.id === t.area_id) : undefined;
       const sk = skillOf(d, t);
+      const open = d.tasks.filter((c) => c.repeat_template_id === t.id && c.status === 'open' && !c.deleted_at && !c.logged_at);
       return {
-        id: t.id, title: t.title, project: ref(p), area: ref(a),
-        rule: describe(r),
+        id: t.id, title: t.title, notes: t.notes, notes_version: notesVersion(t.notes), project: ref(p), area: ref(a), evening: t.when_evening,
+        rule: describe(r), kind: r.kind, every: r.every, unit: r.unit, weekdays: r.weekdays, month_day: r.month_day,
         next_date: r.next_date, next_label: r.next_date ? dayLabel(r.next_date, today) : (r.kind === 'after_completion' ? 'после выполнения текущей копии' : 'нет'),
         end_date: r.end_date, habit: r.is_habit, estimate: est(t.estimate_min),
         skill: t.no_skill ? 'без навыка' : sk.skill ? (sk.inherited ? `из проекта: ${sk.skill.name}` : sk.skill.name) : null,
-        open_copy: d.tasks.some((c) => c.repeat_template_id === t.id && c.status === 'open' && !c.deleted_at && !c.logged_at),
+        open_copy: open.length > 0, open_copy_ids: open.map((c) => c.id),
       };
     }),
   };

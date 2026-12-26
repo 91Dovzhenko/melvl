@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { listRepeats, listTasks, normalize, overview, searchTasks, type ReadResult } from '../read.ts';
 import { SERVER_INSTRUCTIONS } from '../constants.ts';
+import { notesVersion } from '../notes.ts';
 import { area, at, project, skill, snapshot, task, TODAY } from './fixtures.ts';
 
 const ok = <T,>(r: ReadResult<T>) => {
@@ -113,8 +114,9 @@ test('Повторы: правило словами, следующая дата
   assert.equal(r.count, 1);
   assert.deepEqual(
     { ...r.repeats[0] },
-    { id: 'tpl', title: 'Стакан воды', project: null, area: { id: 'a-home', name: 'Дом' }, rule: 'Каждый день', next_date: '2026-12-01',
-      next_label: 'завтра', end_date: null, habit: true, estimate: '0:05', skill: null, open_copy: true },
+    { id: 'tpl', title: 'Стакан воды', project: null, area: { id: 'a-home', name: 'Дом' }, notes: '', notes_version: notesVersion(''), evening: false,
+      rule: 'Каждый день', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, next_date: '2026-12-01',
+      next_label: 'завтра', end_date: null, habit: true, estimate: '0:05', skill: null, open_copy: true, open_copy_ids: ['c1'] },
   );
 });
 

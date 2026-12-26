@@ -197,7 +197,7 @@ test('update_task: поля, перенос в проект (area_id пусто�
   });
   assert.deepEqual(u[1].changes, { skill_id: null, no_skill: false });
   assert.deepEqual(u[2].changes, { skill_id: null, no_skill: true, project_id: null, area_id: null });
-  assert.match(p.preview[0], /название → „Чистовик“ · заметка заменена · когда → завтра · оценка → 0:45 · место → „Дача“ · навык → Монтаж/);
+  assert.match(p.preview[0], /название → „Чистовик“ · заметка \(была пустая\): „текст“ · когда → завтра · оценка → 0:45 · место → „Дача“ · навык → Монтаж/);
   assert.match(p.preview[1], /навык → из проекта \(Монтаж\)/);
   assert.match(p.preview[2], /место → Входящие · навык → без навыка/);
   assert.ok(p.warnings.some((w) => /„Чистовик“ — 0:45, длиннее 0:30/.test(w)));
