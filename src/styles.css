@@ -316,7 +316,10 @@ h1.title {
 .card-notes { margin-left: 27px !important; width: calc(100% - 27px) !important; font-size: 14px; font-weight: 500; line-height: 1.55; color: var(--text-2); min-height: 22px; }
 .card-notes::placeholder { color: var(--icon-quiet); }
 .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-left: 27px; margin-top: 18px; }
-.card-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.card-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+/* Длинное название проекта — многоточием внутри карточки */
+.card-chips .prop-chip { max-width: 100%; }
+.chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .card-buttons { display: flex; align-items: center; gap: 2px; }
 .prop-chip {
   height: 26px; border: 1px solid transparent; background: var(--chip); border-radius: 999px; padding: 0 10px 0 7px;
@@ -1522,6 +1525,17 @@ a.nav2:hover { background: var(--chip-hover); }
 .spring-meta > * { flex-shrink: 0; }
 .spring-meta .meta-ico { display: inline-flex; }
 .spring-top.row-phone .row-sub { margin: 0; min-width: 0; flex-shrink: 1; font-size: 12px; line-height: 16px; }
+/* Кнопка-виток, её подсказка (Mac) и заголовок выбора дня */
+.spring-btn[aria-expanded="true"] { background: var(--chip); }
+.spring-btn[aria-pressed="true"], .spring-btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--dark); }
+.spring-tip {
+  position: fixed; z-index: 70; pointer-events: none; display: flex; flex-direction: column; gap: 1px; white-space: nowrap; text-align: left;
+  background: var(--dark); color: #FFFFFF; border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 24px rgba(21, 23, 26, .18);
+  font-size: 12px; line-height: 17px; font-weight: 600;
+}
+.spring-tip b { font-size: 13px; line-height: 18px; font-weight: 700; }
+.spring-tip span { color: var(--on-dark); }
+.spring-pop-title { padding: 4px 10px 6px; }
 /* Плашка «Новые задачи · N» над списком «Сегодня» (п. 9, раздел 18) */
 .new-banner { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 6px 6px 14px; background: #F5FBE6; border: 1px solid #DCEFB0; border-radius: 14px; }
 .new-banner .new-dot { margin: 0 2px 0 0; }

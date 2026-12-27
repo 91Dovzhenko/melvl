@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useStore } from '../lib/store';
+import { useStore, useToday } from '../lib/store';
 import { orderAfter, skillOf, sortedAreas } from '../lib/views';
 import { EstimatePicker, SkillPicker, WhenPicker } from './pickers';
 import { RepeatDialog } from './repeat';
@@ -9,6 +9,8 @@ import { Icon, Ring } from '../ui/icons';
 import { Pop, PopItem, PopSep, type Anchor } from '../ui/Pop';
 import { menuProjects } from '../shell/Sidebar';
 import { useEditing } from './editing';
+import { SpringDayPicker } from './spring';
+import { canBeSpring, springDay, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 /** Действия с задачей — общие для панели, меню «…» и меню правого клика. */
 export function useTaskActions() {
@@ -145,10 +147,10 @@ export function TaskActionBar({ task, floating }: { task: Task; floating?: boole
   );
 }
 
-type Sub = 'when' | 'move' | 'est' | 'skill' | 'repeat' | null;
+type Sub = 'when' | 'move' | 'est' | 'skill' | 'repeat' | 'spring' | null;
 
 /** Окна свойств для задачи вне карточки (меню правого клика, нижняя панель Mac). */
-export function TaskPropPicker({ task, kind, anchor, onClose }: { task: Task; kind: Exclude<Sub, null | 'repeat'>; anchor: Anchor; onClose: () => void }) {
+export function TaskPropPicker({ task, kind, anchor, onClose }: { task: Task; kind: Exclude<Sub, null | 'repeat' | 'spring'>; anchor: Anchor; onClose: () => void }) {
   const store = useStore();
   const act = useTaskActions();
   const patch = (c: Partial<Task>) => store.patch('tasks', task.id, c);
@@ -162,12 +164,18 @@ export function TaskPropPicker({ task, kind, anchor, onClose }: { task: Task; ki
   return <MovePicker task={task} anchor={anchor} onClose={onClose} onPick={(to) => act.move(task, to)} />;
 }
 
-/** Меню по правому клику: Когда · Переместить · Оценка · Навык · Повторять · Дублировать · Сделать проектом · Удалить. */
+/** Меню по правому клику: Когда · Переместить · Оценка · Навык · Повторять · Пружина · Дублировать · Сделать проектом · Удалить. */
 export function TaskContextMenu({ task, at, onClose }: { task: Task; at: { x: number; y: number }; onClose: () => void }) {
   const act = useTaskActions();
+  const store = useStore();
+  const today = useToday();
   const [sub, setSub] = useState<Sub>(null);
+  const setSpring = (day: string | null) => { onClose(); store.setSpring(task.id, day); };
+  if (sub === 'spring') return <SpringDayPicker anchor={at} onClose={onClose} onPick={setSpring} />;
   if (sub === 'repeat') return <RepeatDialog task={task} onClose={onClose} />;
   if (sub) return <TaskPropPicker task={task} kind={sub} anchor={at} onClose={onClose} />;
+  // Пружина (37_ТЗ, 4.7): назначена — снять; день известен — сразу; иначе выбор дня на месте меню.
+  const day = springTarget(task, today);
   const item = (icon: React.ComponentProps<typeof PopItem>['icon'], label: string, run: () => void, disabled?: boolean) => (
     <PopItem icon={icon} label={label} disabled={disabled} onClick={run} />
   );
@@ -178,6 +186,9 @@ export function TaskContextMenu({ task, at, onClose }: { task: Task; at: { x: nu
       {item('estimate', 'Оценка…', () => setSub('est'))}
       {item('skill', 'Навык…', () => setSub('skill'))}
       {item('repeat', 'Повторять…', () => setSub('repeat'))}
+      {canBeSpring(task) && (springDay(task, today)
+        ? item('spring', 'Снять пружину', () => setSpring(null))
+        : day ? item('spring', 'Назначить пружину', () => setSpring(day)) : item('spring', 'Назначить пружину…', () => setSub('spring')))}
       <PopSep />
       {item('duplicate', 'Дублировать', () => { onClose(); act.duplicate(task); })}
       {item('project', 'Сделать проектом…', () => { onClose(); act.makeProject(task); })}

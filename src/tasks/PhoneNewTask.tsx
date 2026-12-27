@@ -8,10 +8,12 @@ import type { Task } from '../lib/types';
 import { Icon, type IconName } from '../ui/icons';
 import { useEditing } from './editing';
 import { EstimatePicker, SkillGlyph, SkillPicker, WhenPicker } from './pickers';
+import { SpringButton, SpringDayPicker } from './spring';
+import { draftSpring, springFields, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 import { MovePicker, useTaskActions } from './actions';
 import { Pop, PopItem } from '../ui/Pop';
 
-type Kind = 'when' | 'est' | 'skill' | 'move' | 'more';
+type Kind = 'spring' | 'when' | 'est' | 'skill' | 'move' | 'more';
 
 /**
  * iPhone · Новая задача: карточка сверху экрана (радиус 24), внизу — «куда» (Входящие / проект / область) и «Сохранить».
@@ -64,6 +66,27 @@ export function PhoneNewTask() {
   if (!f.when_date && !f.someday) buttons.push({ kind: 'when', icon: 'when', label: 'Когда' });
   if (f.estimate_min == null) buttons.push({ kind: 'est', icon: 'estimate', label: 'Оценка' });
   if (!sk.skill && !(f.no_skill && projSkill)) buttons.push({ kind: 'skill', icon: 'skill', label: 'Навык' });
+  /** Где был курсор до листа с выбором дня — туда и вернуть. */
+  const caret = useRef<{ el: HTMLTextAreaElement; start: number; end: number } | null>(null);
+  const closeSpring = () => {
+    setPop(null);
+    const c = caret.current;
+    caret.current = null;
+    if (c?.el.isConnected) { c.el.focus({ preventScroll: true }); c.el.setSelectionRange(c.start, c.end); }
+  };
+  // Пружина (37_ТЗ, 4.6): в черновик; в базу и с заменой прежней — при сохранении.
+  const springOn = draftSpring(f, today);
+  const setSpring = (day: string | null) => ed.patchDraft(day ? springFields(day) : { spring_date: null });
+  const toggleSpring = (e: React.MouseEvent<HTMLElement>) => {
+    const day = springTarget(f, today);
+    if (springOn) setSpring(null);
+    else if (day) setSpring(day);
+    else {
+      const a = document.activeElement;
+      caret.current = a instanceof HTMLTextAreaElement ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
+      setPop({ kind: 'spring', anchor: e.currentTarget });
+    }
+  };
   const open = (kind: Kind) => (e: React.MouseEvent<HTMLElement>) => setPop({ kind, anchor: e.currentTarget });
 
   return createPortal(
@@ -88,6 +111,7 @@ export function PhoneNewTask() {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+              <SpringButton phoneNew on={springOn} open={pop?.kind === 'spring'} onClick={toggleSpring} />
               {buttons.map((b) => (
                 <button key={b.kind} type="button" className="pnew-btn" aria-label={b.label} onClick={open(b.kind)}>
                   <Icon name={b.icon} size={22} color="#3E423C" />
@@ -128,6 +152,9 @@ export function PhoneNewTask() {
             nav(`/project/${pr.id}`);
           }} />
         </Pop>
+      )}
+      {pop?.kind === 'spring' && (
+        <SpringDayPicker anchor={pop.anchor} onClose={closeSpring} onPick={(day) => { closeSpring(); setSpring(day); }} />
       )}
       {pop?.kind === 'when' && (
         <WhenPicker anchor={pop.anchor} onClose={() => setPop(null)} onPick={(v) => ed.patchDraft(v)}

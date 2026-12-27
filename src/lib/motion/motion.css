@@ -81,7 +81,7 @@
    название 14 → 15 (iPhone 16 → 18). Поля (заметки и низ) — opacity и translateY(−3px) → 0, 200 мс +80.
    Раскрытие 260, закрытие 200 (поля гаснут 100 без задержки); новая по N — 160, поля без задержки.
    .mo-card-closed — состояние «как строка» (та же высота: Mac 28, iPhone 44); тело — grid 0fr ↔ 1fr. */
-.card-body { display: grid; grid-template-rows: 1fr; min-width: 0; }
+.card-body { display: grid; grid-template: 1fr / minmax(0, 1fr); min-width: 0; }
 .card-body > .card-body-in { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .card.mo-card-closed {
   margin-top: 0; margin-bottom: 0; margin-left: -8px; margin-right: -8px; padding: 2px 7px;
@@ -98,7 +98,7 @@
   transition: background-color var(--dur-card) var(--ease-color), border-color var(--dur-card) var(--ease-color), box-shadow var(--dur-card) var(--ease-color),
     margin var(--dur-card) var(--ease-out), padding var(--dur-card) var(--ease-out);
 }
-.card.mo-card-open .card-title { transition: font-size var(--dur-card) var(--ease-out); }
+.card.mo-card-open .card-title { transition: font-size var(--dur-card) var(--ease-out), height var(--dur-card) var(--ease-out); }
 .card.mo-card-open .card-body { transition: grid-template-rows var(--dur-card) var(--ease-out), margin var(--dur-card) var(--ease-out); }
 .card.mo-card-open .card-body-in { transition: opacity 200ms var(--ease-color) 80ms, transform 200ms var(--ease-out) 80ms; }
 .card.mo-card-open.mo-card-fast, .card.mo-card-open.mo-card-fast .card-title, .card.mo-card-open.mo-card-fast .card-body { transition-duration: 160ms; }
@@ -109,7 +109,7 @@
   transition: background-color var(--dur-card-out) var(--ease-color), border-color var(--dur-card-out) var(--ease-color), box-shadow var(--dur-card-out) var(--ease-color),
     margin var(--dur-card-out) var(--ease-out), padding var(--dur-card-out) var(--ease-out);
 }
-.card.mo-card-close .card-title { transition: font-size var(--dur-card-out) var(--ease-out); }
+.card.mo-card-close .card-title { transition: font-size var(--dur-card-out) var(--ease-out), height var(--dur-card-out) var(--ease-out); }
 .card.mo-card-close .card-body { transition: grid-template-rows var(--dur-card-out) var(--ease-out), margin var(--dur-card-out) var(--ease-out); }
 .card.mo-card-close .card-body-in { transition: opacity 100ms var(--ease-color), transform 100ms var(--ease-out); }
 

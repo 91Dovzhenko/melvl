@@ -12,7 +12,8 @@ import { WHEN_CARD_EVENT, WHEN_ROW_EVENT, useEditing } from './editing';
 import { useIsPhone } from '../ui/useIsPhone';
 import { hasLink, LinkText } from '../ui/LinkText';
 import { isNewTask } from '../lib/newTasks';
-import { springDay } from '../../supabase/functions/_shared/melvl/spring.ts';
+import { SpringButton, SpringDayPicker } from './spring';
+import { canBeSpring, draftSpring, springDay, springFields, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 import { useDndList, useDragSource, type ListSpec } from './dnd';
 import { useTaskToggle } from '../growth/Moments';
 import { fromKeyboard, isLive, reducedMotion, touchLive } from '../lib/motion';
@@ -362,6 +363,32 @@ function autosize(el: HTMLTextAreaElement | null) {
   el.style.height = el.scrollHeight + 'px';
 }
 
+/**
+ * Высота названия и заметок в раскрытой (closed — в свёрнутой) карточке. Меряем копию: пока сама карточка движется,
+ * её шрифт и ширина промежуточные, и название обрезалось до высоты закрытой строки.
+ */
+function cardHeights(card: HTMLElement, closed: boolean): string[] {
+  const ghost = card.cloneNode(true) as HTMLElement;
+  ghost.className = 'card' + (card.classList.contains('card-phone') ? ' card-phone' : '') + (closed ? ' mo-card-closed' : '');
+  ghost.removeAttribute('data-card-id');
+  ghost.inert = true;
+  ghost.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;box-sizing:border-box';
+  document.body.append(ghost);
+  const m = getComputedStyle(ghost);
+  ghost.style.width = (card.parentElement?.clientWidth ?? card.clientWidth) - parseFloat(m.marginLeft) - parseFloat(m.marginRight) + 'px';
+  const src = card.querySelectorAll('textarea');
+  const heights = [...ghost.querySelectorAll('textarea')].map((el, i) => { el.value = src[i].value; autosize(el); return el.style.height; });
+  ghost.remove();
+  return heights;
+}
+
+/**
+ * Раскрытая карточка: несохранённый текст и курсор. Задача сменила список (назначили пружиной — уехала наверх, 37_ТЗ, 4.5) —
+ * карточка в новом списке берёт их отсюда и продолжает правку без повторного раскрытия.
+ */
+type LiveCard = { id: string; title: string; notes: string; notesEdit: boolean; caret?: { field: 'title' | 'notes'; start: number; end: number } };
+let liveCard: LiveCard | null = null;
+
 /** Раскрытая карточка: та же задача на месте строки, или новая (task не задан). */
 export type CardPhase = 'open' | 'closing' | 'frozen';
 
@@ -375,9 +402,10 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   const live = useRef(phase === 'open');
   live.current = phase === 'open';
   // Пункт 3: классы движения — в состоянии, чтобы React не стирал их при перерисовке.
-  const [motionCls, setMotionCls] = useState(() => (openMotion !== 'none' ? 'mo-card-closed' : ''));
+  const [moved] = useState(() => (phase === 'open' && task && liveCard?.id === task.id ? liveCard : null));
+  const [motionCls, setMotionCls] = useState(() => (openMotion !== 'none' && !moved ? 'mo-card-closed' : ''));
   useLayoutEffect(() => {
-    if (openMotion === 'none' || !ref.current) return;
+    if (openMotion === 'none' || moved || !ref.current) return;
     // Состояние «как строка» уже посчитано браузером (чтение размера) — дальше переход к карточке.
     void ref.current.offsetHeight;
     setMotionCls('mo-card-open mo-card-moving' + (openMotion === 'fast' ? ' mo-card-fast' : ''));
@@ -394,9 +422,9 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   const act = useTaskActions();
   const today = useToday();
   const phone = useIsPhone();
-  const [title, setTitle] = useState(task?.title ?? '');
-  const [notes, setNotes] = useState(task?.notes ?? '');
-  const [notesEdit, setNotesEdit] = useState(false);
+  const [title, setTitle] = useState(moved?.title ?? task?.title ?? '');
+  const [notes, setNotes] = useState(moved?.notes ?? task?.notes ?? '');
+  const [notesEdit, setNotesEdit] = useState(moved?.notesEdit ?? false);
   const ref = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
@@ -420,10 +448,27 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id]);
   state.current = { title, notes };
+  const cardId = task?.id;
+  useLayoutEffect(() => {
+    if (phase === 'open' && cardId) liveCard = { id: cardId, title, notes, notesEdit };
+  }, [phase, cardId, title, notes, notesEdit]);
+  // Уходит из этого списка: запомнить курсор (поле ещё в разметке). Новая карточка появится в этом же кадре, иначе — забыть.
+  useLayoutEffect(() => {
+    if (phase !== 'open' || !cardId) return;
+    return () => {
+      const mine = liveCard, a = document.activeElement;
+      if (!mine || mine.id !== cardId) return;
+      if (a instanceof HTMLTextAreaElement && (a === titleRef.current || a === notesRef.current)) {
+        mine.caret = { field: a === titleRef.current ? 'title' : 'notes', start: a.selectionStart, end: a.selectionEnd };
+      }
+      window.setTimeout(() => { if (liveCard === mine) liveCard = null; });
+    };
+  }, [phase, cardId]);
   const fields = task ?? (ed.draft?.fields as Partial<Task> | undefined) ?? {};
 
   const commit = () => {
     if (!live.current) return;
+    liveCard = null;
     const { title: t, notes: n } = state.current;
     if (task) {
       const changes: Partial<Task> = {};
@@ -445,6 +490,12 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   }, [setCommit, releaseCommit]);
 
   useEffect(() => {
+    if (moved) {
+      const c = moved.caret, el = c?.field === 'title' ? titleRef.current : c ? notesRef.current : null;
+      if (c && el) { el.focus({ preventScroll: true }); el.setSelectionRange(c.start, c.end); }
+      ref.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+      return;
+    }
     // iPhone, существующая задача: без клавиатуры (как в Things) — видны свойства и панель действий;
     // карточка прокручивается так, чтобы её низ был выше панели. Новая задача — сразу в название.
     if (phone && task) {
@@ -456,7 +507,13 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { autosize(titleRef.current); autosize(notesRef.current); }, [title, notes, notesEdit]);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    if (!card || phase === 'frozen') return;
+    const h = cardHeights(card, phase === 'closing' || motionCls === 'mo-card-closed');
+    card.querySelectorAll('textarea').forEach((el, i) => { el.style.height = h[i]; });
+    void card.offsetHeight; // отсюда высота названия едет к раскрытой
+  }, [title, notes, notesEdit, motionCls, phase]);
 
   // Esc / клик вне карточки — закрыть и сохранить.
   useEffect(() => {
@@ -500,6 +557,29 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     refocus.current = null;
     if (r && r.el.isConnected) requestAnimationFrame(() => { r.el.focus(); r.el.setSelectionRange(r.start, r.end); });
   };
+  // Пружина (37_ТЗ, 4.5–4.6): у задачи — сразу, у новой — в черновик (в базу при сохранении).
+  const canSpring = !task || canBeSpring(task);
+  const springOn = task ? springDay(task, today) : draftSpring(fields, today);
+  const setSpring = (day: string | null) => {
+    if (task) store.setSpring(task.id, day);
+    else ed.patchDraft(day ? springFields(day) : { spring_date: null });
+  };
+  const toggleSpring = (e: React.MouseEvent<HTMLElement>) => {
+    const day = springTarget(fields, today);
+    if (springOn) { setSpring(null); return; }
+    if (day) { setSpring(day); return; }
+    const a = document.activeElement;
+    refocus.current = a instanceof HTMLTextAreaElement && ref.current?.contains(a) ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
+    setPop({ kind: 'spring', anchor: e.currentTarget });
+  };
+  const pickSpring = (day: string) => {
+    // Курсор вернуть до назначения: карточка может тут же уехать в другой список и взять его с собой.
+    const r = refocus.current;
+    refocus.current = null;
+    if (r?.el.isConnected) { r.el.focus({ preventScroll: true }); r.el.setSelectionRange(r.start, r.end); }
+    setPop(null);
+    setSpring(day);
+  };
   const sk = skillOf(store, { skill_id: fields.skill_id ?? null, project_id: fields.project_id ?? null, no_skill: fields.no_skill });
   const inheritedSkill = skillOf(store, { skill_id: null, project_id: fields.project_id ?? null }).skill;
 
@@ -535,7 +615,7 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     key: 'skill', cls: 'no-skill', label: 'Навык',
     node: <><Icon name="noSkill" size={14} color="#8E9289" width={1.9} />Без навыка{!phone && <span className="sub">· в проекте — {inheritedSkill!.name}</span>}</>,
   });
-  if (fields.project_id) chips.push({ key: 'proj', label: 'Проект', node: <><Icon name="project" size={14} color="#3E423C" width={1.9} />{projectName(store, fields.project_id)}</> });
+  if (fields.project_id) chips.push({ key: 'proj', label: 'Проект', node: <><Icon name="project" size={14} color="#3E423C" width={1.9} /><span className="chip-name">{projectName(store, fields.project_id)}</span></> });
 
   const unset: { key: PropKind; icon: IconName; label: string }[] = [];
   if (!fields.when_date && !fields.someday && !fields.is_template) unset.push({ key: 'when', icon: 'when', label: 'Когда' });
@@ -576,6 +656,7 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
           ))}
         </div>
         <div className="card-buttons">
+          {canSpring && <SpringButton on={springOn} open={pop?.kind === 'spring'} onClick={toggleSpring} />}
           {unset.map((u) => (
             <button key={u.key} type="button" className="prop-btn" aria-label={u.label} title={u.label} data-prop={u.key} onClick={openPop(u.key)}>
               <Icon name={u.icon} size={17} color="#3E423C" />
@@ -602,6 +683,7 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
         <WhenPicker anchor={pop.anchor} onClose={closePop} onPick={set}
           value={{ when_date: fields.when_date ?? null, when_evening: !!fields.when_evening, someday: !!fields.someday }} />
       )}
+      {pop?.kind === 'spring' && <SpringDayPicker anchor={pop.anchor} onClose={closePop} onPick={pickSpring} />}
       {pop?.kind === 'est' && (
         <EstimatePicker anchor={pop.anchor} onClose={() => setPop(null)} value={fields.estimate_min ?? null}
           onPick={(v) => set({ estimate_min: v })} />
@@ -621,4 +703,4 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   );
 }
 
-type PropKind = 'when' | 'est' | 'skill' | 'proj' | 'repeat';
+type PropKind = 'spring' | 'when' | 'est' | 'skill' | 'proj' | 'repeat';

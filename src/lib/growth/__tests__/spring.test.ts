@@ -1,7 +1,7 @@
 // Пружина дня (37_ТЗ, раздел 7, примеры а–л). Сегодня — пн 28 дек. 2026, завтра — вт 29 дек. Данные выдуманные.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canBeSpring, isSpring, keepSpring, springChanges, springDay, springOnRestore, springOthers, springTarget } from '../../../../supabase/functions/_shared/melvl/spring.ts';
+import { canBeSpring, draftSpring, isSpring, keepSpring, springChanges, springDay, springFields, springOnRestore, springOthers, springTarget } from '../../../../supabase/functions/_shared/melvl/spring.ts';
 import { isNewTask } from '../../newTasks.ts';
 import { orderAfter, planDays, todayDayTasks, todayGroups, todaySums } from '../../views.ts';
 import type { Task } from '../../types.ts';
@@ -124,4 +124,14 @@ test('Пружина · «Планы»: первая в своём дне, по�
   const all = [...day.order, ...next.order];
   const o = orderAfter(all, all[0]);
   assert.ok(o < 1, 'новая встаёт раньше первой обычной');
+});
+
+test('Пружина · черновик новой задачи: назначить, снять, сменить дату', () => {
+  assert.equal(draftSpring({}, T), null);
+  assert.equal(draftSpring({ when_date: T }, T), null);
+  assert.equal(draftSpring(springFields(T), T), 'today');
+  assert.equal(draftSpring({ someday: true, when_evening: true, ...springFields(N) }, T), 'tomorrow');
+  assert.equal(draftSpring({ ...springFields(T), spring_date: null }, T), null);
+  assert.equal(draftSpring({ ...springFields(T), when_date: N }, T), null);
+  assert.equal(draftSpring({ ...springFields(T), when_evening: true }, T), null);
 });

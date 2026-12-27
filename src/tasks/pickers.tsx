@@ -16,6 +16,9 @@ const MONTHS = ['янв.', 'февр.', 'марта', 'апр.', 'мая', 'ию
 const MONTHS_SHORT = ['янв.', 'февр.', 'март', 'апр.', 'май', 'июнь', 'июль', 'авг.', 'сент.', 'окт.', 'нояб.', 'дек.'];
 const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
+/** «Вт, 29 дек.» — справа в строке дня. */
+export const dayHint = (iso: string) => { const d = parseISO(iso); return `${WD_SHORT[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+
 /** Окно «Когда»: Сегодня, Сегодня вечером, Завтра, календарь, Когда-нибудь, Убрать срок. */
 export function WhenPicker({ value, anchor, onPick, onClose, dateOnly }: {
   value: When; anchor: Anchor | null; onPick: (v: When) => void; onClose: () => void;
@@ -26,7 +29,6 @@ export function WhenPicker({ value, anchor, onPick, onClose, dateOnly }: {
   const phone = useIsPhone();
   const [page, setPage] = useState(0);
   const tomorrow = addDays(today, 1);
-  const tm = parseISO(tomorrow);
   const pick = (v: When) => { onClose(); onPick(v); };
   const isToday = !value.someday && value.when_date !== null && value.when_date <= today;
 
@@ -71,7 +73,7 @@ export function WhenPicker({ value, anchor, onPick, onClose, dateOnly }: {
         <PopItem icon="evening" label="Сегодня вечером" selected={isToday && value.when_evening}
           onClick={() => pick({ when_date: today, when_evening: true, someday: false })} />
       )}
-      <PopItem icon="tomorrow" label="Завтра" hint={`${WD_SHORT[tm.getDay()]}, ${tm.getDate()} ${MONTHS[tm.getMonth()]}`}
+      <PopItem icon="tomorrow" label="Завтра" hint={dayHint(tomorrow)}
         selected={!value.someday && value.when_date === tomorrow}
         onClick={() => pick({ when_date: tomorrow, when_evening: false, someday: false })} />
       <PopSep />

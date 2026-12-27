@@ -32,9 +32,18 @@ export function keepSpring<C extends Partial<Task>>(task: Marked, changes: C): C
   return next.spring_date && !fits(next) ? { ...changes, spring_date: null } : changes;
 }
 
+/** Поля задачи-пружины на day: дата этого дня, дневная, не «Когда-нибудь» (правило 6). */
+export const springFields = (day: string) => ({ when_date: day, when_evening: false, someday: false, spring_date: day });
+
+/** Пружина ли черновик новой задачи (у него есть не все поля). */
+export function draftSpring(f: Marked, today: string): 'today' | 'tomorrow' | null {
+  if (!fits(f)) return null;
+  return f.spring_date === today ? 'today' : f.spring_date === addDays(today, 1) ? 'tomorrow' : null;
+}
+
 /** Что изменить у задачи, чтобы она стала пружиной на day: только поля, которые правда меняются. */
 export function springChanges(t: Row, day: string): Partial<Task> {
-  const want = { when_date: day, when_evening: false, someday: false, spring_date: day };
+  const want = springFields(day);
   return Object.fromEntries(Object.entries(want).filter(([k, v]) => t[k as keyof typeof want] !== v));
 }
 
