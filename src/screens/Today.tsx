@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore, useToday } from '../lib/store';
 import { isNewTask } from '../lib/newTasks';
@@ -26,13 +27,17 @@ export function Today() {
   const flat = store.settings.today_view === 'list';
   // Смена вида — без переезда строк (пункт 5: список проявляется в новом виде).
   const choose = (v: 'projects' | 'list') => { if (v !== store.settings.today_view) withoutFlip(() => store.patchSettings({ today_view: v })); };
-  const groups = todayGroups(store, today, flat);
+  // Пружина дня (37_ТЗ): «отдельно наверху» — плашка первой группой ('spring'); дальше — rest, обычные группы.
+  const place = store.settings.spring_place;
+  const groups = todayGroups(store, today, flat, place);
+  const rest = groups.filter((g) => g.kind !== 'spring');
+  const topSpring = groups.length > rest.length ? groups[0].tasks[0] : undefined;
   const drops = useTaskDrops();
   // Своя дневная группа задачи (19_ТЗ): дневная — где она сейчас; вечерняя — группа её проекта (области, «без проекта»).
-  const dayGroupOf = new Map(groups.filter((g) => g.kind !== 'evening').flatMap((g) => g.tasks.map((t) => [t.id, g.key] as const)));
+  const dayGroupOf = new Map(rest.filter((g) => g.kind !== 'evening').flatMap((g) => g.tasks.map((t) => [t.id, g.key] as const)));
   // Куда переезжает задача, брошенная в дневную группу (19_ТЗ, 6.2): проект, область или «без проекта».
   const placeOfGroup = (key: string) => {
-    const g = groups.find((x) => x.key === key && x.kind !== 'evening');
+    const g = rest.find((x) => x.key === key && x.kind !== 'evening');
     if (!g) return null;
     if (g.kind === 'project') return { project_id: g.project!.id, area_id: null };
     if (g.kind === 'area') return { project_id: null, area_id: g.area!.id };
@@ -56,7 +61,8 @@ export function Today() {
   // В «Сегодня» новая задача — с датой сегодня; под выделенной — в её же группе.
   useNewTaskContext({
     defaults: { when_date: today },
-    list,
+    // Плашка наверху для новой задачи — как будто ничего не выделено: ни группы, ни проекта от неё (37_ТЗ, 4.1).
+    list: topSpring ? list.filter((t) => t.id !== topSpring.id) : list,
     inheritFromSelected: ['project_id', 'area_id', 'when_evening'],
   });
 
@@ -68,7 +74,10 @@ export function Today() {
   // Пункт 2: последняя строка группы уводит заголовок — группа уходит целиком; новая группа раскрывается.
   // Смена вида «По проектам / Списком» — без этого (пункт 5).
   const groupEntries = usePresence(groups, groupKey, { scope: flat ? 'list' : 'projects' });
-  const firstIsNone = groups[0]?.kind === 'none';
+  const firstIsNone = rest[0]?.kind === 'none';
+  // Новая задача без места: в конце группы «без проекта», а если её нет — отдельной карточкой сразу под плашкой.
+  const draftAt = groupEntries.findIndex((e) => e.key === 'spring') + 1;
+  const draftTop = hasDraftTop && !firstIsNone ? <TaskList key="draft-top" tasks={[]} draftHere /> : null;
   // Пункт 5: плашка переключателя переезжает, список проявляется в новом виде.
   const segPlate = useSegPlate(flat ? 'list' : 'projects');
   const listFade = useFadeOnChange(flat ? 'list' : 'projects');
@@ -106,9 +115,10 @@ export function Today() {
         </div>
       ) : (
         <div className="groups mo-gaps" ref={listFade}>
-          {hasDraftTop && !firstIsNone && <TaskList tasks={[]} draftHere />}
+          {draftAt === 0 && draftTop}
           {groupEntries.map(({ key, item: g, exiting, entering }, i) => (
-            <PresenceItem key={key} flipKey={'g:' + key} exiting={exiting} entering={entering}>
+            <Fragment key={key}>
+            <PresenceItem flipKey={'g:' + key} exiting={exiting} entering={entering}>
             <section className={'group' + (targetGroup === g.key ? ' drop-group' : '')}>
               {g.kind === 'project' && g.project && (
                 <div className="group-head">
@@ -129,10 +139,14 @@ export function Today() {
                   <h2>Вечером</h2>
                 </div>
               )}
-              <TaskList tasks={g.tasks} draftHere={i === 0 && g.kind === 'none'}
-                mode={{ showProject: flat || g.kind === 'evening', newDots: true }} drag={drops.today(g.key, homeOf, placeOfGroup)} />
+              {/* Плашка не тянется, и бросить на неё нельзя — списка перетаскивания у неё нет. */}
+              <TaskList tasks={g.tasks} draftHere={firstIsNone && g.key === rest[0].key}
+                mode={{ showProject: flat || g.kind === 'evening' || g.kind === 'spring', newDots: true, spring: g.kind === 'spring' ? 'top' : 'row' }}
+                drag={g.kind === 'spring' ? undefined : drops.today(g.key, homeOf, placeOfGroup)} />
             </section>
             </PresenceItem>
+            {i === draftAt - 1 && draftTop}
+            </Fragment>
           ))}
         </div>
       )}

@@ -194,7 +194,7 @@ export const PREVIEW_SEED: Partial<Data> = {
     { id: 'p3', area_id: 'a2', name: 'Курс по рисованию', notes: '', default_skill_id: null, daily_limit_min: 60, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
   ],
   tasks: [
-    task({ project_id: 'p1', title: 'Собрать тексты для первого экрана', when_date: t, estimate_min: 45, when_set_at: at(1) }),
+    task({ project_id: 'p1', title: 'Собрать тексты для первого экрана', when_date: t, estimate_min: 45, when_set_at: at(1), spring_date: t }),
     task({ project_id: 'p1', title: 'Согласовать цвета с дизайнером', when_date: t, estimate_min: 30, status: 'completed', completed_at: new Date().toISOString() }),
     task({ project_id: 'p1', title: 'Подготовить форму заявки', when_date: addDays(t, 2), estimate_min: 60, notes: 'Поля: имя, почта' }),
     task({ project_id: 'p1', title: 'Сделать короткую версию для соцсетей', someday: true, estimate_min: 60 }),
@@ -213,7 +213,9 @@ export const PREVIEW_SEED: Partial<Data> = {
     task({ project_id: 'p3', title: 'Купить скетчбук', when_date: addDays(t, 1), estimate_min: 15 }),
     // Дневной лимит (28_ТЗ): «Курс по рисованию» (лимит 1:00) — сегодня ровно 1:00, завтра 1:15 → перебор только завтра.
     task({ project_id: 'p3', title: 'Повторить штриховку', when_date: addDays(t, 1), estimate_min: 60 }),
-    task({ area_id: 'a2', title: 'Прочитать главу про перспективу', when_date: t, estimate_min: 45 }),
+    task({ area_id: 'a2', title: 'Прочитать главу про перспективу', when_date: t, estimate_min: 45, when_set_at: at(1) }),
+    // Пружина на завтра (37_ТЗ): последняя по порядку — в «Планах» всё равно первая в своём дне.
+    task({ project_id: 'p1', title: 'Написать дизайнеру про сроки', when_date: addDays(t, 1), estimate_min: 15, when_set_at: at(0), spring_date: addDays(t, 1) }),
   ],
   skills: ([
     ['Упаковка', 'creator', 'frame'], ['Сценарий', 'creator', 'pencil'], ['Речь на камеру', 'creator', 'mic'],
@@ -222,3 +224,15 @@ export const PREVIEW_SEED: Partial<Data> = {
     ['Внедрение ИИ', 'profession', 'gear'], ['Финансы', 'profession', 'chart'],
   ] as const).map(([name, branch, icon], i) => ({ id: `s${i + 1}`, name, branch, icon, active: true, sort_order: i + 1, deleted_at: null })),
 };
+
+// Состояния пружины для сверки с холстом (37_ТЗ): …/?preview&spring=none | only | long | lastproj.
+const state = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('spring');
+if (state) {
+  const today = (x: Task) => x.when_date === t && !x.logged_at && !x.is_template;
+  const s = PREVIEW_SEED.tasks!.find((x) => x.spring_date === t)!;
+  if (state === 'none') s.spring_date = null;
+  if (state === 'only') PREVIEW_SEED.tasks = PREVIEW_SEED.tasks!.filter((x) => x === s || !today(x));
+  if (state === 'lastproj') PREVIEW_SEED.tasks = PREVIEW_SEED.tasks!.filter((x) => x === s || !today(x) || x.project_id !== s.project_id);
+  if (state === 'long') Object.assign(s, { title: 'Собрать подборку референсов для обложки ролика про свет и цвет в кадре, чтобы показать её дизайнеру до созвона',
+    notes: 'Папка с примерами', project_id: 'p2', estimate_min: 150, repeat_template_id: 'h0', repeat_date: t });
+}

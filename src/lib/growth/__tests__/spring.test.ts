@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canBeSpring, isSpring, keepSpring, springChanges, springDay, springOnRestore, springOthers, springTarget } from '../../../../supabase/functions/_shared/melvl/spring.ts';
 import { isNewTask } from '../../newTasks.ts';
-import { todayDayTasks, todayGroups, todaySums } from '../../views.ts';
+import { orderAfter, planDays, todayDayTasks, todayGroups, todaySums } from '../../views.ts';
 import type { Task } from '../../types.ts';
 import { at, project, task } from './fixtures.ts';
 
@@ -113,4 +113,15 @@ test('Пружина · кого можно назначить: открытую
   for (const o of [{ is_template: true }, { status: 'completed' }, { status: 'canceled' }, { deleted_at: at(T) }] as Partial<Task>[]) {
     assert.equal(canBeSpring(task('x', o)), false);
   }
+});
+
+test('Пружина · «Планы»: первая в своём дне, порядок остальных и sort_order прежние; новая под ней — сразу под ней', () => {
+  const list = [task('p1', { when_date: N, sort_order: 1 }), task('p2', { when_date: N, sort_order: 2 }), task('s', { when_date: N, sort_order: 9, spring_date: N }), task('d', { when_date: '2026-12-30', sort_order: 0.5 })];
+  const [day, next] = planDays(list);
+  assert.deepEqual(day.list.map((t) => t.id), ['s', 'p1', 'p2']);
+  assert.equal(day.list[0].sort_order, 9);
+  assert.deepEqual(next.list.map((t) => t.id), ['d']);
+  const all = [...day.order, ...next.order];
+  const o = orderAfter(all, all[0]);
+  assert.ok(o < 1, 'новая встаёт раньше первой обычной');
 });

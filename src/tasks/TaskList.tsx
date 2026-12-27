@@ -12,6 +12,7 @@ import { WHEN_CARD_EVENT, WHEN_ROW_EVENT, useEditing } from './editing';
 import { useIsPhone } from '../ui/useIsPhone';
 import { hasLink, LinkText } from '../ui/LinkText';
 import { isNewTask } from '../lib/newTasks';
+import { springDay } from '../../supabase/functions/_shared/melvl/spring.ts';
 import { useDndList, useDragSource, type ListSpec } from './dnd';
 import { useTaskToggle } from '../growth/Moments';
 import { fromKeyboard, isLive, reducedMotion, touchLive } from '../lib/motion';
@@ -29,6 +30,11 @@ export type RowMode = {
   logDate?: (t: Task) => string;
   /** «Сегодня»: показывать точку у новых задач (п. 9, 17_ТЗ). */
   newDots?: boolean;
+  /**
+   * Пружина дня (37_ТЗ): 'top' — плашка наверху «Сегодня»; 'row' — строка с фоном на своём месте («Сегодня», в общем списке);
+   * 'mark' — только круглый знак (проект, «Планы»). Нет — знака нет (Журнал).
+   */
+  spring?: 'top' | 'row' | 'mark';
 };
 
 /** Список задач с выделением, раскрытием карточки и местом для новой задачи. */
@@ -166,6 +172,15 @@ function TodaySquare({ size = 18 }: { size?: number }) {
   );
 }
 
+/** Знак пружины: круг с лаймовым витком; у выполненной — серый (раздел 25). */
+function SpringMark({ size = 18, done }: { size?: number; done: boolean }) {
+  return (
+    <span className={'spring-mark' + (done ? ' done' : '')} role="img" aria-label="Пружина дня" title="Пружина" style={{ width: size, height: size }}>
+      <Icon name="spring" size={size === 22 ? 16 : 13} color={done ? '#8E9289' : '#C5F25A'} width={2.2} />
+    </span>
+  );
+}
+
 export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; dragList?: string }) {
   const store = useStore();
   const ed = useEditing();
@@ -173,6 +188,11 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
   const phone = useIsPhone();
   const done = task.status === 'completed';
   const selected = ed.selectedId === task.id;
+  const spring = mode.spring && !task.logged_at ? springDay(task, today) : null;
+  // Вид пружины: плашка, строка с фоном или только знак. Плашка и фон — только у сегодняшней.
+  const look = spring && (mode.spring === 'mark' || spring === 'today') ? mode.spring! : null;
+  const springCls = look === 'top' ? ' spring-top' : look === 'row' ? ' spring-row' : '';
+  const mark = look && look !== 'top' ? <SpringMark done={done} /> : null;
   const sub = mode.showProject ? projectName(store, task.project_id) : '';
   const skill = skillOf(store, task).skill;
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -214,6 +234,7 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
         ? <span className="due-chip" title={rule?.next_date ? `Следующая копия: ${shortDate(rule.next_date)}` : 'Ждёт выполнения копии'}>Ожидание</span>
         : <span className="due-chip" title={`Следующая копия: ${shortDate(rule.next_date)}`}>{dueChip(rule.next_date, today)}</span>;
     } else if (task.someday) chip = <span className="due-chip">Когда-нибудь</span>;
+    else if (spring === 'today') chip = null; // знак пружины — вместо солнца
     else if (task.when_date && task.when_date <= today) chip = task.when_evening ? <EveningSquare /> : <TodaySquare />;
     else if (task.when_date) chip = <span className="due-chip">{dueChip(task.when_date, today)}</span>;
   } else if (task.when_evening && task.when_date && task.when_date <= today && !task.someday) {
@@ -236,7 +257,7 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
     // Mac (раздел 18): всегда одна строка высотой 28; название — многоточием; заметка, повтор, оценка — сразу за ним;
     // проект в «Списком» / Планах / Журнале — серым справа; навык — только при наведении.
     return (
-      <div ref={rowRef} className={'row row-mac' + (selected ? ' selected' : '')} onMouseEnter={placeSkill} {...rowEvents}
+      <div ref={rowRef} className={'row row-mac' + springCls + (selected ? ' selected' : '')} onMouseEnter={placeSkill} {...rowEvents}
         data-dnd-row={dragList ? task.id : undefined} onPointerDown={dragList ? startDrag : undefined}>
         {menuAt && <TaskContextMenu task={task} at={menuAt} onClose={() => setMenuAt(null)} />}
         {whenOpen && rowRef.current && (
@@ -245,11 +266,13 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
             anchor={{ x: rowRef.current.getBoundingClientRect().left + 8, y: rowRef.current.getBoundingClientRect().bottom + 4 }} />
         )}
         <Checkbox task={task} size="mac" />
+        {look === 'top' && <SpringMark size={22} done={done} />}
         {mode.logDate && <span className="log-date">{mode.logDate(task)}</span>}
         <div className={'row-line one' + lineMotion} style={{ opacity: done ? (mode.logDate ? 0.55 : 0.42) : 1 }}>
           {isNew && <span className="new-dot" role="img" aria-label="Новая задача" title="Новая — пришла в «Сегодня» сама" />}
+          {mark}
           {chip}
-          <span ref={titleRef} className="row-title one">{task.title || <span className="muted">Без названия</span>}</span>
+          <span ref={titleRef} className={'row-title one' + (look ? ' spring-title' : '')}>{task.title || <span className="muted">Без названия</span>}</span>
           {task.notes.trim() && <Icon name="note" size={13} color="#8E9289" width={1.9} />}
           {(task.is_template || task.repeat_template_id) && (
             <span className="meta-ico" role="img" aria-label={task.is_template ? 'Шаблон повтора' : 'Копия повтора'}>
@@ -268,8 +291,30 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
     );
   }
 
+  if (look === 'top') {
+    // iPhone, плашка наверху: название переносится целиком, второй строкой — оценка, заметка, повтор и проект.
+    const second = task.estimate_min !== null || !!task.notes.trim() || !!task.repeat_template_id || !!sub;
+    return (
+      <div className={'row row-phone spring-top' + (selected ? ' selected' : '')} onClick={() => ed.open(task.id)}>
+        <Checkbox task={task} size="phone" />
+        <SpringMark size={22} done={done} />
+        <div className={'row-body' + lineMotion} style={{ opacity: done ? 0.42 : 1 }}>
+          <span className="row-title spring-title">{task.title || <span className="muted">Без названия</span>}</span>
+          {second && (
+            <span className="spring-meta">
+              {task.estimate_min !== null && <span className="est">{fmtMin(task.estimate_min)}</span>}
+              {task.notes.trim() && <Icon name="note" size={13} color="#8E9289" width={1.9} />}
+              {task.repeat_template_id && <span className="meta-ico" role="img" aria-label="Копия повтора"><Icon name="repeat" size={13} color="#8E9289" width={1.9} /></span>}
+              {sub && <span className="row-sub" title={sub}>{sub}</span>}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={'row' + (selected ? ' selected' : '') + (phone ? ' row-phone' : '') + (sub ? ' has-sub' : '')}
+    <div className={'row' + springCls + (selected ? ' selected' : '') + (phone ? ' row-phone' : '') + (sub ? ' has-sub' : '')}
       onClick={() => (phone ? ed.open(task.id) : ed.select(task.id))}
       onDoubleClick={() => ed.open(task.id)}
       onContextMenu={(e) => {
@@ -286,8 +331,9 @@ export function TaskRow({ task, mode, dragList }: { task: Task; mode: RowMode; d
             иконки и оценка идут сразу за последним словом. */}
         <div className="row-line">
           {isNew && <span className="lead"><span className="new-dot" role="img" aria-label="Новая задача" title="Новая — пришла в «Сегодня» сама" /></span>}
+          {mark && <span className="lead">{mark}</span>}
           {chip && <span className="lead">{chip}</span>}
-          <span className="row-title">{task.title || <span className="muted">Без названия</span>}</span>
+          <span className={'row-title' + (look ? ' spring-title' : '')}>{task.title || <span className="muted">Без названия</span>}</span>
           {task.notes.trim() && <span className="trail icon"><Icon name="note" size={13} color="#8E9289" width={1.9} /></span>}
           {(task.is_template || task.repeat_template_id) && (
             <span className="trail icon" role="img" aria-label={task.is_template ? 'Шаблон повтора' : 'Копия повтора'}>

@@ -235,6 +235,17 @@ function Section({ k, claude }: { k: SectionKey; claude: ReturnType<typeof useCl
           </div>
           <p className="set-hint">Это вид по умолчанию. На экране «Сегодня» его можно переключить на время.</p>
         </div>
+        <div className="set-card set-pad">
+          <span className="set-label">Где показывать пружину</span>
+          <div style={{ maxWidth: 360 }}>
+            <Seg label="Где показывать пружину" value={store.settings.spring_place}
+              options={[{ value: 'top', label: 'Отдельно наверху' }, { value: 'list', label: 'В общем списке' }]}
+              onChange={(v) => store.patchSettings({ spring_place: v })} />
+          </div>
+          <p className="set-hint">{store.settings.spring_place === 'top'
+            ? 'Пружина стоит первой на экране «Сегодня», над всеми задачами. Завтрашняя встанет туда утром.'
+            : 'Пружина стоит на своём месте среди задач, со светлым фоном и значком.'}</p>
+        </div>
       </>
     );
   }

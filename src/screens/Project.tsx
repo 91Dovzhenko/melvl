@@ -167,7 +167,7 @@ export function ProjectScreen() {
       <EditableNotes value={p.notes} onSave={(notes) => store.patch('projects', p.id, { notes })} />
 
       <div style={{ paddingTop: 18, display: 'flex', flexDirection: 'column' }}>
-        <TaskList tasks={showLogged || p.logged_at ? [...visible, ...logged] : visible} mode={{ dueChips: true }} draftHere drag={drops.project(p.id)} />
+        <TaskList tasks={showLogged || p.logged_at ? [...visible, ...logged] : visible} mode={{ dueChips: true, spring: 'mark' }} draftHere drag={drops.project(p.id)} />
         {visible.length === 0 && !showLogged && <EmptyProjectHint phone={phone} />}
         {logged.length > 0 && !p.logged_at && (
           <button type="button" className="link-btn" onClick={() => setShowLogged((v) => !v)}>

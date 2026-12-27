@@ -75,3 +75,19 @@ export function projectName(d: Pick<Data, 'projects'>, id: string | null) {
 }
 
 export { todaySums } from '../../supabase/functions/_shared/melvl/views.ts';
+
+/**
+ * Дни «Планов» (tasks — по дате и sort_order). Пружина — первая в своём дне, sort_order не меняется (37_ТЗ, 4.3).
+ * order — тот же день для расчёта порядка новой задачи: пружина считается стоящей перед остальными,
+ * чтобы задача, созданная под ней, встала сразу под ней.
+ */
+export function planDays(tasks: Task[]): { key: string; list: Task[]; order: Task[] }[] {
+  return [...new Set(tasks.map((t) => t.when_date!))].map((key) => {
+    const day = tasks.filter((t) => t.when_date === key);
+    const spring = day.find((t) => isSpring(t, key));
+    if (!spring) return { key, list: day, order: day };
+    const rest = day.filter((t) => t !== spring);
+    const first = rest[0]?.sort_order ?? spring.sort_order + 1;
+    return { key, list: [spring, ...rest], order: [{ ...spring, sort_order: Math.min(spring.sort_order, first - 1) }, ...rest] };
+  });
+}

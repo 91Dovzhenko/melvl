@@ -1,6 +1,6 @@
 import { useStore, useToday } from '../lib/store';
 import { addDays, fmtMin, parseISO } from '../lib/dates';
-import { isListed } from '../lib/views';
+import { isListed, planDays } from '../lib/views';
 import { TaskList } from '../tasks/TaskList';
 import { useNewTaskContext } from '../tasks/editing';
 import { useTaskDrops } from '../tasks/drops';
@@ -31,12 +31,12 @@ export function Plans() {
   const tasks = store.tasks
     .filter((t) => isListed(t) && !t.someday && t.when_date !== null && t.when_date > today)
     .sort((a, b) => (a.when_date! < b.when_date! ? -1 : a.when_date! > b.when_date! ? 1 : a.sort_order - b.sort_order));
-  const days = [...new Set(tasks.map((t) => t.when_date!))];
+  const days = planDays(tasks);
   // Пункт 2: последняя задача дня уводит день целиком (с заголовком); новый день раскрывается.
-  const dayEntries = usePresence(days.map((d) => ({ key: d, list: tasks.filter((t) => t.when_date === d) })), dayKey);
+  const dayEntries = usePresence(days, dayKey);
 
   // Новая задача в Планах — на завтра; под выделенной — на её день (и в её проект).
-  useNewTaskContext({ defaults: { when_date: tomorrow }, list: tasks, inheritFromSelected: ['when_date', 'project_id', 'area_id'] });
+  useNewTaskContext({ defaults: { when_date: tomorrow }, list: days.flatMap((d) => d.order), inheritFromSelected: ['when_date', 'project_id', 'area_id'] });
 
   return (
     <>
@@ -70,7 +70,7 @@ export function Plans() {
                 <Icon name="when" size={14} color="#8E9289" />
                 <span>{phone ? 'События — этап 3' : 'События календаря — этап 3'}</span>
               </div>
-              <TaskList tasks={list} mode={{ showProject: true }} draftHere={i === 0} drag={drops.plans(d)} />
+              <TaskList tasks={list} mode={{ showProject: true, spring: 'mark' }} draftHere={i === 0} drag={drops.plans(d)} />
             </section>
             </PresenceItem>
           );

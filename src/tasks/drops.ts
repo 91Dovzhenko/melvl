@@ -3,6 +3,7 @@ import { useStore, useToday } from '../lib/store';
 import { placeAt, resolveSlot, todayDrop } from '../lib/reorder';
 import { projectGroupMaps, projectGroupOf } from '../lib/views';
 import type { Task } from '../lib/types';
+import { isSpring } from '../../supabase/functions/_shared/melvl/spring.ts';
 import type { ListDrag } from './TaskList';
 
 type Key = 'sort_order' | 'today_order';
@@ -73,12 +74,20 @@ export function useTaskDrops() {
       };
     },
 
-    /** «Планы»: внутри дня — порядок; на другой день — меняется дата. */
+    /**
+     * «Планы»: внутри дня — порядок; на другой день — меняется дата.
+     * Пружина — всегда первая в своём дне (37_ТЗ, 4.3): выше неё не поставить, сама внутри дня не двигается.
+     */
     plans(day: string): ListDrag {
+      const spring = (id: string | undefined) => { const t = id ? byId(id) : undefined; return !!t && isSpring(t, day); };
       return {
         id: 'plans:' + day,
-        resolve: any,
-        drop: (item, index, others) => place(item.id, others, index, 'sort_order', { when_date: day }, 'Дата изменена'),
+        resolve: (item, desired, others) => ({ index: spring(item.id) ? 0 : spring(others[0]) ? Math.max(1, desired) : desired, valid: true }),
+        drop: (item, index, others) => {
+          // Место считаем среди остальных: у пружины свой sort_order, с её местом в списке он не связан.
+          const top = spring(others[0]) ? 1 : 0;
+          place(item.id, others.slice(top), index - top, 'sort_order', { when_date: day }, 'Дата изменена');
+        },
       };
     },
   };
