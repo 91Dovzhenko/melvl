@@ -1,7 +1,7 @@
 // Хук и обёртка для пункта 2: строки и группы уходят и появляются по высоте (grid-template-rows 1fr ↔ 0fr) и прозрачности.
 // Значения — в motion.css (.mo-item). Высота без замеров; строка внутри обрезается только во время движения,
 // чтобы не мешать перетаскиванию (FLIP сдвигает строки transform'ом) и выпадающим чипам.
-import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { motionOrigin } from './origin.ts';
 import { reducedMotion } from './reduced.ts';
 import { rowExitMs } from './tokens.ts';
@@ -56,12 +56,17 @@ export function usePresence<T>(items: T[], keyOf: (x: T) => string, opts: Opts =
   return list;
 }
 
+const Exiting = createContext(false);
+/** Строка или группа, внутри которой мы находимся, уходит с экрана: раскрытая карточка в ней уже не рабочая. */
+export const useExiting = () => useContext(Exiting);
+
 /**
  * Обёртка строки или группы. exiting — уходит (неактивна для мыши и клавиатуры); entering — раскрыться при появлении.
  * В idle-состоянии обёртка не меняет вид: grid 1fr, без обрезки.
  */
 export function PresenceItem({ exiting, entering, children, className, flipKey }: { exiting: boolean; entering: boolean; children: React.ReactNode; className?: string; flipKey?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const outer = useExiting();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!entering || !el) return;
@@ -73,6 +78,9 @@ export function PresenceItem({ exiting, entering, children, className, flipKey }
     const t = window.setTimeout(() => el.classList.remove('mo-moving'), 400);
     return () => window.clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Строка переехала в другой список (flip.ts прячет её здесь: mo-gone), и тут же вернулась вместе со своей группой — показать снова.
+  const gone = outer || exiting;
+  useLayoutEffect(() => { if (!gone) ref.current?.classList.remove('mo-gone'); }, [gone]);
   // Вернулась во время ухода («Отменить», ⌘Z): переход разворачивается с места; пока растёт — обрезаем.
   const wasExiting = useRef(exiting);
   useLayoutEffect(() => {
@@ -87,7 +95,7 @@ export function PresenceItem({ exiting, entering, children, className, flipKey }
   return (
     <div ref={ref} className={'mo-item' + (exiting ? ' mo-out' : '') + (className ? ' ' + className : '')} data-flip-key={flipKey}
       inert={exiting || undefined} aria-hidden={exiting || undefined}>
-      <div className="mo-in">{children}</div>
+      <div className="mo-in"><Exiting.Provider value={outer || exiting}>{children}</Exiting.Provider></div>
     </div>
   );
 }

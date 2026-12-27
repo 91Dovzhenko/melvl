@@ -383,6 +383,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     }
     motionOrigin.markLocal();
     setTable(table, (rows) => rows.map((r) => (r.id === id ? { ...r, ...changes } : r)));
+    // Сразу видна и следующему действию в том же обработчике (текст карточки → пружина, удаление).
+    dataRef.current = { ...dataRef.current, [table]: (dataRef.current[table] as Tables[T][]).map((r) => (r.id === id ? { ...r, ...changes } : r)) };
     // Направление перенесли в другую категорию — его слоты тоже (в базе — on update cascade).
     if (table === 'time_directions' && 'category_id' in changes) {
       const cat = (changes as Partial<TimeDirection>).category_id!;
@@ -401,7 +403,9 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
         if (!error && copyDone) void loadRef.current();
         if (error) {
           console.error(error);
-          setTable(table, (rows) => rows.map((r) => (r.id === id ? prev : r)));
+          // Только поля этой правки: соседняя (текст и пружина уходят двумя) могла записаться.
+          const back = Object.fromEntries(Object.keys(changes).map((k) => [k, (prev as Record<string, unknown>)[k]]));
+          setTable(table, (rows) => rows.map((r) => (r.id === id ? { ...r, ...back } : r)));
           undisplace();
           toast('Не сохранилось — проверьте связь');
           // Пружина — это две строки сразу: перечитать, чтобы не осталось двух или ни одной.

@@ -19,7 +19,8 @@ export function useTaskActions() {
   const nav = useNavigate();
   return {
     remove(t: Task) {
-      if (ed.editingId === t.id) ed.close();
+      // Сначала записать набранное: «Отменить» вернёт задачу с ним.
+      if (ed.editingId === t.id) { ed.saveOpen(); ed.close(); }
       if (ed.selectedId === t.id) ed.select(null);
       store.withUndo('Задача удалена', () => store.remove('tasks', t.id));
     },

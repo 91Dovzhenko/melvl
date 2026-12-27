@@ -9,6 +9,7 @@ import { Pop, PopItem } from '../ui/Pop';
 import { DatePicker } from '../ui/DatePicker';
 import { Select } from '../ui/Select';
 import { useIsPhone } from '../ui/useIsPhone';
+import { useEditing } from './editing';
 
 const TABS: { kind: RepeatKind; label: string; short: string }[] = [
   { kind: 'after_completion', label: 'После выполнения', short: 'После' },
@@ -51,6 +52,9 @@ export function RepeatDialog({ task, onClose }: { task: Task; onClose: () => voi
   const [habit, setHabit] = useState<boolean>(rule?.is_habit ?? false);
   const [busy, setBusy] = useState(false);
   const phone = useIsPhone();
+  // Набранное в карточке — в базу до включения повтора: копия создаётся с названием и заметкой задачи.
+  const { saveOpen } = useEditing();
+  useEffect(() => { saveOpen(); }, [saveOpen]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !pop) { e.stopPropagation(); onClose(); } };

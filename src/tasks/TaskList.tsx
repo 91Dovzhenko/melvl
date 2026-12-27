@@ -17,7 +17,7 @@ import { canBeSpring, draftSpring, springDay, springFields, springTarget } from 
 import { useDndList, useDragSource, type ListSpec } from './dnd';
 import { useTaskToggle } from '../growth/Moments';
 import { fromKeyboard, isLive, reducedMotion, touchLive } from '../lib/motion';
-import { PresenceItem, usePresence } from '../lib/motion/usePresence';
+import { PresenceItem, useExiting, usePresence } from '../lib/motion/usePresence';
 import { useLocation } from 'react-router-dom';
 
 export type RowMode = {
@@ -386,8 +386,32 @@ function cardHeights(card: HTMLElement, closed: boolean): string[] {
  * Раскрытая карточка: несохранённый текст и курсор. Задача сменила список (назначили пружиной — уехала наверх, 37_ТЗ, 4.5) —
  * карточка в новом списке берёт их отсюда и продолжает правку без повторного раскрытия.
  */
-type LiveCard = { id: string; title: string; notes: string; notesEdit: boolean; caret?: { field: 'title' | 'notes'; start: number; end: number } };
+type LiveCard = { id: string; title: string; notes: string; notesEdit: boolean; saved: SavedText };
+/** Текст, который уже в хранилище: пишем только то, что правили в этой карточке. Объект общий у карточки и её продолжения в новом списке. */
+type SavedText = { title: string; notes: string };
 let liveCard: LiveCard | null = null;
+
+type Caret = { field: 'title' | 'notes'; start: number; end: number };
+/**
+ * Забрать правку у прежней карточки. Курсор читаем здесь, до изменения разметки: прежняя карточка ещё на экране,
+ * даже если уходит вместе с группой и сама не размонтируется.
+ */
+function takeLiveCard(id: string): (LiveCard & { caret: Caret | null }) | null {
+  if (liveCard?.id !== id) return null;
+  const a = document.activeElement;
+  const mine = a instanceof HTMLTextAreaElement && a.closest(`[data-card-id="${CSS.escape(id)}"]`);
+  return { ...liveCard, caret: mine ? { field: a.classList.contains('card-title') ? 'title' : 'notes', start: a.selectionStart, end: a.selectionEnd } : null };
+}
+
+/** Записать название и заметки, если их правили; saved — что уже записано. */
+function saveText(store: Pick<ReturnType<typeof useStore>, 'patch'>, id: string, now: SavedText, saved: SavedText) {
+  const changes: Partial<Task> = {};
+  if (now.title.trim() !== saved.title.trim()) changes.title = now.title.trim();
+  if (now.notes !== saved.notes) changes.notes = now.notes;
+  saved.title = now.title;
+  saved.notes = now.notes;
+  if (Object.keys(changes).length) store.patch('tasks', id, changes);
+}
 
 /** Раскрытая карточка: та же задача на месте строки, или новая (task не задан). */
 export type CardPhase = 'open' | 'closing' | 'frozen';
@@ -397,12 +421,23 @@ export type CardPhase = 'open' | 'closing' | 'frozen';
  * В closing и frozen карточка ни на что не реагирует и ничего не сохраняет — всё уже сохранено при закрытии.
  * openMotion — как раскрыться при появлении: none (с клавиатуры, Enter), normal (клик), fast (новая по N / Пробелу).
  */
-export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?: Task; phase?: CardPhase; openMotion?: 'none' | 'normal' | 'fast' }) {
+type CardProps = { task?: Task; phase?: CardPhase; openMotion?: 'none' | 'normal' | 'fast' };
+export function TaskCard({ phase = 'open', ...props }: CardProps) {
+  // Уходит вся группа («Сегодня», «Планы») — карточка в ней не рабочая: правку продолжает карточка в новом списке.
+  const now: CardPhase = useExiting() ? 'frozen' : phase;
+  // Вернулась, не успев уйти («Отменить», снова назначили), — новая карточка: текст и курсор берёт у той, что была рабочей.
+  const was = useRef({ phase: now, n: 0 });
+  if (was.current.phase === 'frozen' && now === 'open') was.current.n++;
+  was.current.phase = now;
+  return <CardBody key={was.current.n} phase={now} {...props} />;
+}
+
+function CardBody({ task, phase = 'open', openMotion = 'none' }: CardProps) {
   const store = useStore();
   const live = useRef(phase === 'open');
   live.current = phase === 'open';
   // Пункт 3: классы движения — в состоянии, чтобы React не стирал их при перерисовке.
-  const [moved] = useState(() => (phase === 'open' && task && liveCard?.id === task.id ? liveCard : null));
+  const [moved] = useState(() => (phase === 'open' && task ? takeLiveCard(task.id) : null));
   const [motionCls, setMotionCls] = useState(() => (openMotion !== 'none' && !moved ? 'mo-card-closed' : ''));
   useLayoutEffect(() => {
     if (openMotion === 'none' || moved || !ref.current) return;
@@ -429,6 +464,7 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const state = useRef({ title, notes });
+  const [saved] = useState<SavedText>(() => moved?.saved ?? { title, notes });
   // Задача ушла из списка, пока раскрыта (например, стала шаблоном повтора во «Входящих»), —
   // закрываем правку, иначе на iPhone остаётся висеть нижняя панель без карточки.
   const closeIfRef = useRef(ed.closeIf);
@@ -450,18 +486,22 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   state.current = { title, notes };
   const cardId = task?.id;
   useLayoutEffect(() => {
-    if (phase === 'open' && cardId) liveCard = { id: cardId, title, notes, notesEdit };
-  }, [phase, cardId, title, notes, notesEdit]);
-  // Уходит из этого списка: запомнить курсор (поле ещё в разметке). Новая карточка появится в этом же кадре, иначе — забыть.
+    if (phase === 'open' && cardId) liveCard = { id: cardId, title, notes, notesEdit, saved };
+  }, [phase, cardId, title, notes, notesEdit, saved]);
+  // Уходит из этого списка. Новая карточка появится в этом же кадре и заберёт правку; не появилась (задача не на этом экране,
+  // её перенесли с другого устройства, ушли в другой раздел) — набранный текст записать.
+  const storeRef = useRef(store);
+  storeRef.current = store;
   useLayoutEffect(() => {
     if (phase !== 'open' || !cardId) return;
     return () => {
-      const mine = liveCard, a = document.activeElement;
+      const mine = liveCard;
       if (!mine || mine.id !== cardId) return;
-      if (a instanceof HTMLTextAreaElement && (a === titleRef.current || a === notesRef.current)) {
-        mine.caret = { field: a === titleRef.current ? 'title' : 'notes', start: a.selectionStart, end: a.selectionEnd };
-      }
-      window.setTimeout(() => { if (liveCard === mine) liveCard = null; });
+      window.setTimeout(() => {
+        if (liveCard !== mine) return;
+        liveCard = null;
+        saveText(storeRef.current, mine.id, mine, mine.saved);
+      });
     };
   }, [phase, cardId]);
   const fields = task ?? (ed.draft?.fields as Partial<Task> | undefined) ?? {};
@@ -471,10 +511,7 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     liveCard = null;
     const { title: t, notes: n } = state.current;
     if (task) {
-      const changes: Partial<Task> = {};
-      if (t.trim() !== task.title) changes.title = t.trim();
-      if (n !== task.notes) changes.notes = n;
-      if (Object.keys(changes).length) store.patch('tasks', task.id, changes);
+      saveText(store, task.id, state.current, saved);
       ed.close();
     } else {
       ed.saveDraft(t, n);
@@ -482,9 +519,13 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   };
   const commitRef = useRef(commit);
   commitRef.current = commit;
+  /** Записать набранное, не закрывая: дальше действие, после которого задача может уйти с экрана. Отдельной правкой — ⌘Z её не трогает. */
+  const saveNow = () => { if (task && live.current) saveText(store, task.id, state.current, saved); };
+  const saveNowRef = useRef(saveNow);
+  saveNowRef.current = saveNow;
   const { setCommit, releaseCommit } = ed;
   useEffect(() => {
-    const fn = () => commitRef.current();
+    const fn = Object.assign(() => commitRef.current(), { save: () => saveNowRef.current() });
     setCommit(fn);
     return () => releaseCommit(fn);
   }, [setCommit, releaseCommit]);
@@ -534,7 +575,11 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
   }, []);
 
   // Свойства: у сохранённой задачи — сразу в базу, у новой — в черновик.
-  const set = (changes: Partial<Task>) => (task ? store.patch('tasks', task.id, changes) : ed.patchDraft(changes));
+  const set = (changes: Partial<Task>) => {
+    if (!task) { ed.patchDraft(changes); return; }
+    saveNow();
+    store.patch('tasks', task.id, changes);
+  };
   const [pop, setPop] = useState<{ kind: PropKind; anchor: HTMLElement } | null>(null);
   const [repeatOpen, setRepeatOpen] = useState(() => !!task && ed.takePendingRepeat(task.id));
   const openPop = (kind: PropKind) => (e: React.MouseEvent<HTMLElement>) => setPop({ kind, anchor: e.currentTarget });
@@ -555,13 +600,17 @@ export function TaskCard({ task, phase = 'open', openMotion = 'none' }: { task?:
     setPop(null);
     const r = refocus.current;
     refocus.current = null;
-    if (r && r.el.isConnected) requestAnimationFrame(() => { r.el.focus(); r.el.setSelectionRange(r.start, r.end); });
+    if (!r?.el.isConnected) return;
+    // Сразу — чтобы карточка, уезжая в другой список, взяла курсор с собой; и после закрытия окна — если осталась на месте.
+    const back = () => { r.el.focus({ preventScroll: true }); r.el.setSelectionRange(r.start, r.end); };
+    back();
+    requestAnimationFrame(() => { if (r.el.isConnected && !r.el.closest('[inert]')) back(); });
   };
   // Пружина (37_ТЗ, 4.5–4.6): у задачи — сразу, у новой — в черновик (в базу при сохранении).
   const canSpring = !task || canBeSpring(task);
   const springOn = task ? springDay(task, today) : draftSpring(fields, today);
   const setSpring = (day: string | null) => {
-    if (task) store.setSpring(task.id, day);
+    if (task) { saveNow(); store.setSpring(task.id, day); }
     else ed.patchDraft(day ? springFields(day) : { spring_date: null });
   };
   const toggleSpring = (e: React.MouseEvent<HTMLElement>) => {
