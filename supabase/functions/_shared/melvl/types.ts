@@ -37,6 +37,8 @@ export type Task = {
   when_set_at: string | null;
   /** Когда задачу открыли — её точка «новая» гаснет. */
   new_seen_at: string | null;
+  /** Пружина дня (37_ТЗ, миграция 0009): день, на который задача назначена; null — не пружина. Правила — spring.ts. */
+  spring_date: string | null;
   created_at: string; deleted_at: string | null;
 };
 

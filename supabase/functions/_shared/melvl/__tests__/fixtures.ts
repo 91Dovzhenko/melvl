@@ -21,7 +21,7 @@ export function task(id: string, title: string, extra: Partial<Task> = {}): Task
     id, project_id: null, area_id: null, title, notes: '', when_date: null, when_evening: false, someday: false,
     estimate_min: null, skill_id: null, deadline: null, status: 'open', completed_at: null, logged_at: null,
     sort_order: 1, today_order: 1, repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false,
-    no_skill: false, when_set_at: null, new_seen_at: null, created_at: '2026-11-01T10:00:00Z', deleted_at: null, ...extra,
+    no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null, created_at: '2026-11-01T10:00:00Z', deleted_at: null, ...extra,
   };
 }
 

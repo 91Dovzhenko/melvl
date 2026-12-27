@@ -38,6 +38,8 @@ export type TreeLayoutStore = { sig: string; w: number; h: number; nodes: Record
 export type Settings = {
   log_mode: 'immediately' | 'daily' | 'manual';
   today_view: 'projects' | 'list';
+  /** Где показывать пружину дня в «Сегодня»: отдельно наверху или в общем списке (37_ТЗ). */
+  spring_place: 'top' | 'list';
   last_auto_log: string | null;
   /** Последнее открытие «Персонажа» — для точки-бейджа. */
   character_seen_at: string | null;

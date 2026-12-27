@@ -383,7 +383,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
           status: 'open', completed_at: null, logged_at: null,
           sort_order: orderAfter(scope, undefined, 'sort_order'),
           today_order: orderAfter(st.tasks.filter((t) => !t.deleted_at), undefined, 'today_order'),
-          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false,
+          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, spring_date: null,
           // Дата «Когда» поставлена сейчас (как у приложения); new_seen_at не ставим (решение 30 нояб., вариант А).
           when_set_at: f.when_date ? now : null, new_seen_at: null,
           created_at: now, deleted_at: null,

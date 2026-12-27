@@ -2,9 +2,11 @@
 // Новая — задача пришла сама: (а) её дата поставлена до сегодняшнего дня и наступила сегодня;
 // (б) копия повтора, созданная сегодня (расписанием или генерацией при открытии приложения / после полуночи).
 // Не новая: перешедшие со вчера (дата в прошлом), поставленные на сегодня руками сегодня,
+// пружина дня — её выбрали накануне (37_ТЗ, правило 10),
 // копия, созданная сразу при включении повтора (приложение ставит ей new_seen_at), выполненные.
 import type { Task } from './types.ts';
 import { iso, parseISO } from './dates.ts';
+import { isSpring } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 const dayOf = (ts: string) => iso(new Date(ts));
 
@@ -18,6 +20,7 @@ export function arrivalOf(t: Task, today: string): number | null {
 
 /** Точка «новая»: пришла сама, позже последнего «OK» и после прихода её не открывали. */
 export function isNewTask(t: Task, today: string, ackAt: string | null): boolean {
+  if (isSpring(t, today)) return false;
   const a = arrivalOf(t, today);
   if (a === null) return false;
   if (ackAt && Date.parse(ackAt) >= a) return false;

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useStore } from '../lib/store';
 import { orderAfter } from '../lib/views';
 import type { Task } from '../lib/types';
+import { keepSpring } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 /** Контекст текущего раздела: что получает новая задача и в каком списке она встаёт. */
 export type NewTaskContext = {
@@ -79,7 +80,7 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
 
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const { insert } = store;
+  const { insert, setSpring } = store;
   const saveDraft = useCallback((title: string, notes: string): Task | null => {
     const d = draftRef.current;
     if (!d) return null;
@@ -87,12 +88,15 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
     setDraft(null);
     // Пустая новая задача при закрытии не создаётся.
     if (title.trim() || notes.trim()) {
-      const t = insert('tasks', { ...d.fields, title: title.trim(), notes });
+      // Сначала задача без пометки, потом пружина отдельным шагом: «Отменить» в «Пружина заменена» не удалит новую задачу (37_ТЗ).
+      const { spring_date: spring, ...fields } = d.fields;
+      const t = insert('tasks', { ...fields, title: title.trim(), notes });
+      if (spring) setSpring(t.id, spring);
       setSelected(t.id);
       return t;
     }
     return null;
-  }, [insert]);
+  }, [insert, setSpring]);
   const pendingRepeat = useRef<string | null>(null);
   const saveDraftAndRepeat = useCallback((title: string, notes: string) => {
     const t = saveDraft(title, notes);
@@ -114,7 +118,7 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
     close: () => setEditing(null),
     closeIf: (id) => setEditing((cur) => (cur === id ? null : cur)),
     requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, commitOpen,
-    patchDraft: (changes) => setDraft((d) => (d ? { ...d, fields: { ...d.fields, ...changes } } : d)),
+    patchDraft: (changes) => setDraft((d) => (d ? { ...d, fields: { ...d.fields, ...keepSpring(d.fields, changes) } } : d)),
   }), [selectedId, editingId, draft, requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, commitOpen]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

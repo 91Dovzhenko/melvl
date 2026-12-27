@@ -6,7 +6,7 @@ const at = (d: string) => `${d}T09:00:00+03:00`;
 const row = (o: Record<string, unknown> & { id: string; title: string }) => ({
   project_id: null, area_id: null, notes: '', when_date: null, when_evening: false, someday: false, estimate_min: null, skill_id: null,
   deadline: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, today_order: 1, repeat_template_id: null,
-  repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null,
+  repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null,
   created_at: at(addDays(T, -10)), deleted_at: null, ...o,
 });
 

@@ -7,6 +7,8 @@ import type { Area, Goal, GoalMeasurement, GoalStep, Project, Settings, Skill, T
 import type { TimeCategory, TimeDirection, TimeSlot, TimeStage, TimeWeekSchedule } from './time/types';
 import type { SlotChange } from './time/day';
 import { motionOrigin } from './motion/origin.ts';
+import { isListed } from './views';
+import { canBeSpring, isSpring, keepSpring, springChanges, springDay, springOnRestore, springOthers } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 export type Data = {
   areas: Area[]; projects: Project[]; tasks: Task[]; skills: Skill[];
@@ -40,6 +42,8 @@ type Store = Data & {
   stopRepeat(taskId: string): Promise<void>;
   /** Поставить / очистить слоты дня (одна правка — одна отмена). value: null — очистить. */
   setSlots(date: string, changes: SlotChange[]): void;
+  /** Назначить задачу пружиной на day (сегодня или завтра) или снять (null). Одна отмена на всё действие (37_ТЗ). */
+  setSpring(id: string, day: string | null): void;
   /** Перечитать данные (например, после отметки копии «после выполнения»). */
   reload(): Promise<void>;
 };
@@ -62,7 +66,7 @@ export function useStore() {
 
 const DEFAULT_SETTINGS: Settings = {
   log_mode: 'manual', today_view: 'projects', last_auto_log: null, character_seen_at: null, tree_layout: null, today_ack_at: null,
-  time_summary_tables: null, time_projects_pick: null,
+  time_summary_tables: null, time_projects_pick: null, spring_place: 'top',
 };
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[];
 const SETTINGS_COLS = SETTINGS_KEYS.join(',');
@@ -85,7 +89,7 @@ function defaults<T extends TableName>(table: T, row: Partial<Tables[T]>): Table
     ...base, project_id: null, area_id: null, title: '', notes: '', when_date: null, when_evening: false,
     someday: false, estimate_min: null, skill_id: null, deadline: null, status: 'open', completed_at: null,
     logged_at: null, today_order: Date.now() / 1000, repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false,
-    no_skill: false, new_seen_at: null, created_at: now(), ...row,
+    no_skill: false, new_seen_at: null, spring_date: null, created_at: now(), ...row,
     // Дата «Когда» поставлена сейчас (руками) — для правила «новых» (в базе то же делает триггер).
     when_set_at: (row as Partial<Task>).when_set_at ?? ((row as Partial<Task>).when_date ? now() : null),
   } as Tables[T];
@@ -126,6 +130,9 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   });
   const [toastMsg, setToastMsg] = useState<{ msg: string; action?: ToastAction; id: number } | null>(null);
   const recorder = useRef<UndoStep[] | null>(null);
+  /** Идёт отмена: её правки сами в отмену не пишутся. */
+  const undoing = useRef(false);
+  const withUndoRef = useRef<Store['withUndo']>(() => {});
   const undoStack = useRef<{ message: string; steps: UndoStep[]; onUndo?: () => void }[]>([]);
   const toastTimer = useRef<number | undefined>(undefined);
   const dataRef = useRef(data);
@@ -313,28 +320,58 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     setData((d) => ({ ...d, [table]: fn(d[table] as Tables[T][]) }));
   }, []);
 
+  /** Новая пружина снимает пометку у другой задачи на этот день (в базе — триггер). Возвращает функцию отката. */
+  const displaceSpring = useCallback((id: string, day: string | null | undefined) => {
+    const others = springOthers(dataRef.current.tasks, id, day);
+    if (!others.length) return () => {};
+    const ids = new Set(others.map((t) => t.id));
+    for (const t of others) recorder.current?.push({ kind: 'patch', table: 'tasks', id: t.id, prev: { spring_date: day } });
+    const mark = (v: string | null) => setTable('tasks', (rows) => rows.map((r) => (ids.has(r.id) ? { ...r, spring_date: v } : r)));
+    mark(null);
+    return () => mark(day!);
+  }, [setTable]);
+
+  /** Создания, которые ещё в пути (id → успех): правка новой строки ждёт, пока строка появится в базе. */
+  const inserting = useRef(new Map<string, Promise<boolean>>());
+
   const insert = useCallback(<T extends TableName>(table: T, row: Partial<Tables[T]>) => {
-    const full = defaults(table, row);
+    let full = defaults(table, row);
+    if (table === 'tasks') full = keepSpring(full as Task, full as Task) as Tables[T];
     recorder.current?.push({ kind: 'insert', table, id: full.id });
     motionOrigin.markLocal();
+    const undisplace = displaceSpring(full.id, table === 'tasks' ? (full as Task).spring_date : null);
     setTable(table, (rows) => [...rows, full]);
+    // Сразу видна и следующему действию в том же обработчике (новая задача → setSpring).
+    dataRef.current = { ...dataRef.current, [table]: [...dataRef.current[table], full] };
     if (supabase && !offline) {
       const payload = { ...full } as Record<string, unknown>;
       delete payload.created_at;
-      track(full.id, supabase.from(table).insert(payload)).then(({ error }) => {
+      const sent = track(full.id, supabase.from(table).insert(payload));
+      inserting.current.set(full.id, sent.then(({ error }) => !error, () => false).finally(() => inserting.current.delete(full.id)));
+      sent.then(({ error }) => {
         if (error) {
           console.error(error);
           setTable(table, (rows) => rows.filter((r) => r.id !== full.id));
+          undisplace();
           toast('Не сохранилось — проверьте связь');
         }
       });
     }
     return full;
-  }, [offline, setTable, toast, track]);
+  }, [displaceSpring, offline, setTable, toast, track]);
 
-  const patch = useCallback(<T extends TableName>(table: T, id: string, changes: Partial<Tables[T]>) => {
+  const patch = useCallback(<T extends TableName>(table: T, id: string, input: Partial<Tables[T]>) => {
     const prev = (dataRef.current[table] as Tables[T][]).find((r) => r.id === id);
     if (!prev) return;
+    // Пружина (37_ТЗ, правило 3): перенос, вечер, «Когда-нибудь» снимают пометку — до записи отмены, чтобы ⌘Z вернул и дату, и её.
+    const changes = (table === 'tasks' ? keepSpring(prev as Task, input as Partial<Task>) : input) as Partial<Tables[T]>;
+    // «Когда» из карточки, меню и ⌘S в отмену не пишется; если такой правкой сняли пружину — ⌘Z должен её вернуть.
+    if (table === 'tasks' && changes !== input && !recorder.current && !undoing.current && springDay(prev as Task, todayISO())) {
+      withUndoRef.current('Дата изменена', () => patch(table, id, input), undefined, true);
+      return;
+    }
+    const spring = table === 'tasks' && 'spring_date' in changes;
+    const undisplace = spring ? displaceSpring(id, (changes as Partial<Task>).spring_date) : () => {};
     if (recorder.current) {
       const before: Record<string, unknown> = {};
       for (const k of Object.keys(changes)) before[k] = (prev as Record<string, unknown>)[k];
@@ -355,16 +392,24 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     const copyDone = table === 'tasks' && (changes as Partial<Task>).status === 'completed' && (prev as Task).repeat_template_id;
     if (copyDone && (!supabase || offline)) setData((d) => afterCompletionLocal(d, prev as Task));
     if (supabase && !offline) {
-      track(id, supabase.from(table).update(changes as Record<string, unknown>).eq('id', id)).then(({ error }) => {
+      const sb = supabase;
+      const send = () => sb.from(table).update(changes as Record<string, unknown>).eq('id', id);
+      const created = inserting.current.get(id);
+      const sent: PromiseLike<{ error: unknown }> = created
+        ? created.then(async (ok): Promise<{ error: unknown }> => (ok ? send() : { error: 'строка не создана' })) : send();
+      track(id, sent).then(({ error }) => {
         if (!error && copyDone) void loadRef.current();
         if (error) {
           console.error(error);
           setTable(table, (rows) => rows.map((r) => (r.id === id ? prev : r)));
+          undisplace();
           toast('Не сохранилось — проверьте связь');
+          // Пружина — это две строки сразу: перечитать, чтобы не осталось двух или ни одной.
+          if (spring) void loadRef.current();
         }
       });
     }
-  }, [offline, setTable, toast, track]);
+  }, [displaceSpring, offline, setTable, toast, track]);
 
   /** Мягкое удаление: строка пропадает из интерфейса, в базе — пометка deleted_at. */
   const remove = useCallback((table: TableName, id: string) => {
@@ -438,30 +483,40 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   const undo = useCallback(() => {
     const entry = undoStack.current.pop();
     if (!entry) return false;
-    for (const step of [...entry.steps].reverse()) {
-      if (step.kind === 'slots') {
-        setSlots(step.date, step.prev);
-      } else if (step.kind === 'insert') {
-        remove(step.table, step.id);
-      } else if (step.kind === 'remove') {
-        const row = { ...step.row, deleted_at: null };
-        motionOrigin.markLocal();
-        setTable(step.table, (rows) => (rows.some((r) => r.id === row.id) ? rows : [...rows, row as never]));
-        if (step.table === 'tasks') setData((d) => ({ ...d, habitGhosts: d.habitGhosts.filter((x) => x.id !== row.id) }));
-        if (supabase && !offline) {
-          track(row.id, supabase.from(step.table).update({ deleted_at: null }).eq('id', row.id)).then(({ error }) => {
-            if (error) { console.error(error); toast('Не удалось вернуть — проверьте связь'); }
-          });
+    undoing.current = true;
+    try {
+      for (const step of [...entry.steps].reverse()) {
+        if (step.kind === 'slots') {
+          setSlots(step.date, step.prev);
+        } else if (step.kind === 'insert') {
+          remove(step.table, step.id);
+        } else if (step.kind === 'remove') {
+          const row = { ...step.row, deleted_at: null };
+          // Удалённая пружина возвращается с пометкой, если на её день не назначили другую (правило 11).
+          const back: Partial<Task> = {};
+          if (step.table === 'tasks' && (step.row as Task).spring_date) {
+            back.spring_date = springOnRestore(dataRef.current.tasks, step.row as Task);
+            Object.assign(row, back);
+            displaceSpring(row.id, back.spring_date);
+          }
+          motionOrigin.markLocal();
+          setTable(step.table, (rows) => (rows.some((r) => r.id === row.id) ? rows : [...rows, row as never]));
+          if (step.table === 'tasks') setData((d) => ({ ...d, habitGhosts: d.habitGhosts.filter((x) => x.id !== row.id) }));
+          if (supabase && !offline) {
+            track(row.id, supabase.from(step.table).update({ deleted_at: null, ...back }).eq('id', row.id)).then(({ error }) => {
+              if (error) { console.error(error); toast('Не удалось вернуть — проверьте связь'); if ('spring_date' in back) void loadRef.current(); }
+            });
+          }
+        } else {
+          patch(step.table, step.id, step.prev as never);
         }
-      } else {
-        patch(step.table, step.id, step.prev as never);
       }
-    }
+    } finally { undoing.current = false; }
     setToastMsg(null);
     // Например, вернуть на страницу восстановленного проекта — чтобы было видно, что отмена сработала.
     entry.onUndo?.();
     return true;
-  }, [offline, patch, remove, setSlots, setTable, toast, track]);
+  }, [displaceSpring, offline, patch, remove, setSlots, setTable, toast, track]);
 
   // quiet — без плашки «Отменить» (перестановка перетаскиванием): ⌘Z всё равно отменяет.
   const withUndo = useCallback((message: string, fn: () => void, onUndo?: () => void, quiet?: boolean) => {
@@ -473,9 +528,26 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
         undoStack.current.push({ message, steps, onUndo });
         if (undoStack.current.length > 20) undoStack.current.shift();
         if (!quiet) toast(message, { label: 'Отменить', run: () => { undo(); } });
+        // «Отменить» отменяет последнее действие: висящая плашка прошлого действия отменила бы уже это.
+        else setToastMsg((m) => (m?.action ? null : m));
       }
     }
   }, [toast, undo]);
+
+  withUndoRef.current = withUndo;
+
+  const setSpring = useCallback((id: string, day: string | null) => {
+    const t = dataRef.current.tasks.find((x) => x.id === id);
+    if (!t) return;
+    const today = todayISO();
+    if (day === null) {
+      if (t.spring_date) withUndo('Пружина снята', () => patch('tasks', id, { spring_date: null }), undefined, true);
+      return;
+    }
+    if ((day !== today && day !== addDays(today, 1)) || !canBeSpring(t) || isSpring(t, day)) return;
+    const replaced = springOthers(dataRef.current.tasks, id, day).some((x) => isSpring(x, day) && isListed(x));
+    withUndo(replaced ? 'Пружина заменена' : 'Пружина назначена', () => patch('tasks', id, springChanges(t, day)), undefined, !replaced);
+  }, [patch, withUndo]);
 
   const patchSettings = useCallback((changes: Partial<Settings>) => {
     const prev = dataRef.current.settings;
@@ -534,8 +606,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     await load();
   }, [offline, load]);
 
-  const value = useMemo(() => ({ ...data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots }),
-    [data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots]);
+  const value = useMemo(() => ({ ...data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring }),
+    [data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring]);
 
   return (
     <Ctx.Provider value={value}>
@@ -636,7 +708,7 @@ function setRuleLocal(d: Data, taskId: string, r: RepeatInput): Data {
     rules: [...d.rules.filter((x) => x.task_id !== taskId), rule],
     // Флажок привычки — у шаблона и у ещё не выполненных копий; выполненные не трогаем.
     tasks: d.tasks.map((t) => (t.id === taskId
-      ? { ...t, is_template: true, is_habit: r.is_habit, when_date: null, someday: false, status: 'open', completed_at: null, logged_at: null }
+      ? { ...t, is_template: true, is_habit: r.is_habit, when_date: null, spring_date: null, someday: false, status: 'open', completed_at: null, logged_at: null }
       : t.repeat_template_id === taskId && t.status === 'open' ? { ...t, is_habit: r.is_habit } : t)),
   };
 }

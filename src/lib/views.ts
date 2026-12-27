@@ -1,8 +1,9 @@
-import type { Area, Project, Task } from './types';
+import type { Area, Project, Settings, Task } from './types';
 import type { Data } from './store';
 import { doneDay } from './dates.ts';
 // Правила списков, общие с функцией `mcp` (30_ТЗ).
 import { byOrder, isInbox as isInboxTask, isListed, isToday, projectsInMenuOrder, todayDayTasks as todayDayTasksBy } from '../../supabase/functions/_shared/melvl/views.ts';
+import { isSpring } from '../../supabase/functions/_shared/melvl/spring.ts';
 export { counts, isInbox, isListed, isToday, orderAfter, planSums, projectsInMenuOrder, skillOf } from '../../supabase/functions/_shared/melvl/views.ts';
 
 /**
@@ -19,18 +20,23 @@ export function inboxTasks(d: Pick<Data, 'tasks'>) {
   return d.tasks.filter((t) => isListed(t) && isInboxTask(t)).sort(byOrder);
 }
 
-export type Group = { key: string; kind: 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
+export type Group = { key: string; kind: 'spring' | 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
 
-/** «Сегодня»: без проекта (без заголовка) → проекты в порядке меню → задачи областей → «Вечером». */
-export function todayGroups(d: Data, today: string, flat: boolean): Group[] {
+/**
+ * «Сегодня»: без проекта (без заголовка) → проекты в порядке меню → задачи областей → «Вечером».
+ * springPlace = 'top' — пружина дня отдельной группой наверху, из своей группы уходит (37_ТЗ, 4.1).
+ */
+export function todayGroups(d: Pick<Data, 'tasks' | 'projects' | 'areas'>, today: string, flat: boolean, springPlace: Settings['spring_place'] = 'list'): Group[] {
   // Порядок (19_ТЗ): «По проектам» — внутри группы проекта тот же, что в проекте (sort_order);
   // «Списком» и «Вечером» — свой порядок «Сегодня» (today_order).
   const byToday = (a: Task, b: Task) => a.today_order - b.today_order || a.sort_order - b.sort_order;
   const bySort = (a: Task, b: Task) => a.sort_order - b.sort_order || a.today_order - b.today_order;
   const all = d.tasks.filter((t) => isListed(t) && isToday(t, today));
-  const day = all.filter((t) => !t.when_evening).sort(flat ? byToday : bySort);
+  const spring = springPlace === 'top' ? all.find((t) => isSpring(t, today)) : undefined;
+  const day = all.filter((t) => !t.when_evening && t !== spring).sort(flat ? byToday : bySort);
   const evening = all.filter((t) => t.when_evening).sort(byToday);
   const groups: Group[] = [];
+  // Плашка добавляется в конце, первой: ниже groups[0] — группа «без проекта».
   if (flat) {
     groups.push({ key: 'flat', kind: 'none', tasks: day });
   } else {
@@ -47,6 +53,7 @@ export function todayGroups(d: Data, today: string, flat: boolean): Group[] {
     if (rest.length) groups[0].tasks.push(...rest);
   }
   groups.push({ key: 'evening', kind: 'evening', tasks: evening });
+  if (spring) groups.unshift({ key: 'spring', kind: 'spring', tasks: [spring] });
   return groups.filter((g) => g.tasks.length > 0);
 }
 

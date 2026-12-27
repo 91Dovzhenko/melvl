@@ -31,9 +31,10 @@ export function useTaskActions() {
       const siblings = store.tasks.filter((x) => x.project_id === fresh.project_id && !x.deleted_at);
       let copyId = '';
       store.withUndo('Задача продублирована', () => {
+        // Дубликат пружины — обычная задача (37_ТЗ, правило 11).
         // no_skill сохраняется (в rest); дата дубликата поставлена руками сейчас — не «новая» (п. 9).
-        const { id: _id, created_at: _c, completed_at: _d, logged_at: _l, repeat_template_id: _r, repeat_date: _rd, when_set_at: _w, new_seen_at: _n, ...rest } = fresh;
-        void _id; void _c; void _d; void _l; void _r; void _rd; void _w; void _n;
+        const { id: _id, created_at: _c, completed_at: _d, logged_at: _l, repeat_template_id: _r, repeat_date: _rd, when_set_at: _w, new_seen_at: _n, spring_date: _sp, ...rest } = fresh;
+        void _id; void _c; void _d; void _l; void _r; void _rd; void _w; void _n; void _sp;
         copyId = store.insert('tasks', {
           ...rest, status: 'open',
           sort_order: orderAfter(siblings, fresh, 'sort_order'),
