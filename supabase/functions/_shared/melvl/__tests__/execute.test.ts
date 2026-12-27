@@ -65,6 +65,9 @@ test('dry_run: true — в базу не пишется НИЧЕГО (ни вс�
     { op: 'update_repeat', task: 't-tpl', weekdays: [2], kind: 'weekly' },
     { op: 'complete_project', project: 'p-old', open_tasks: 'canceled' },
     { op: 'reopen_project', project: 'p-old' },
+    // 37_ТЗ
+    { op: 'set_spring', task: 't-x2', day: 'today' },
+    { op: 'clear_spring', task: 't-x2' },
     { op: 'complete_task', task: 't-x2' },
   ];
   assert.deepEqual(new Set(all.map((o) => o.op)), new Set([...OPERATIONS.filter((o) => o !== 'stop_repeat')]));

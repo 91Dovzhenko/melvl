@@ -22,6 +22,7 @@ export const MOCK_ROWS = {
   tasks: [
     row({ id: 't1', title: 'Купить доски', project_id: 'p1', when_date: T, estimate_min: 30 }),
     row({ id: 't2', title: 'Нарисовать ёжика на крыше', project_id: 'p1', when_date: addDays(T, -2), estimate_min: 45 }),
+    row({ id: 't2b', title: 'Повесить полку', area_id: 'a1', when_date: T, spring_date: T, estimate_min: 20, sort_order: 14 }),
     row({ id: 't3', title: 'Забронировать отель', project_id: 'p2', when_date: T, when_evening: true, estimate_min: 15 }),
     row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),

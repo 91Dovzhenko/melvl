@@ -9,6 +9,7 @@ import {
 } from './views.ts';
 import { describe } from './repeat.ts';
 import { notesVersion } from './notes.ts';
+import { isSpring, springDay } from './spring.ts';
 
 const LOG_MODE_TEXT: Record<string, string> = {
   immediately: 'сразу: выполненное уходит в Журнал при отметке',
@@ -18,6 +19,8 @@ const LOG_MODE_TEXT: Record<string, string> = {
 
 const est = (m: number | null) => (m === null || m === undefined ? null : fmtMin(m));
 const ref = (x: { id: string; name: string } | undefined | null) => (x ? { id: x.id, name: x.name } : null);
+
+const statusText = (t: Task) => (t.status === 'open' ? 'в работе' : t.status === 'completed' ? 'выполнена' : 'отменена');
 
 /** Свойства проекта, одинаковые в обзоре и в view: project. */
 function projectProps(d: Snapshot, p: Project) {
@@ -38,6 +41,10 @@ export function overview(d: Snapshot, today: string) {
   const live = { areas, projects: d.projects.filter((p) => !p.deleted_at) };
   const projects = projectsInMenuOrder(live).filter((p) => p.status === 'open');
   const c = counts(d, today);
+  const springOn = (day: string) => {
+    const t = d.tasks.find((x) => isSpring(x, day));
+    return t ? { id: t.id, title: t.title, status: statusText(t) } : null;
+  };
   return {
     today, weekday: weekdayName(today), today_label: dayLabel(today, today),
     areas: areas.map((a) => ({ id: a.id, name: a.name, daily_limit: est(a.daily_limit_min ?? null) })),
@@ -59,6 +66,7 @@ export function overview(d: Snapshot, today: string) {
     logbook_mode: LOG_MODE_TEXT[d.log_mode] ?? d.log_mode,
     inbox_count: c.inbox,
     today_count: c.today,
+    spring: { today: springOn(today), tomorrow: springOn(tomorrow) },
   };
 }
 
@@ -80,12 +88,14 @@ export function taskView(d: Snapshot, t: Task, today: string) {
   return {
     id: t.id, title: t.title, notes: t.notes, notes_version: notesVersion(t.notes),
     when,
+    /** Пружина дня (37_ТЗ): на сегодня, на завтра или нет. */
+    spring: springDay(t, today),
     estimate: est(t.estimate_min),
     skill: t.skill_id ? { mode: 'own', name: sk.skill?.name ?? '?', id: t.skill_id }
       : t.no_skill ? { mode: 'none', name: 'без навыка' }
         : sk.skill ? { mode: 'project', name: `из проекта: ${sk.skill.name}`, id: sk.skill.id } : { mode: 'project', name: 'из проекта: у проекта нет навыка' },
     project: ref(p), area: ref(area),
-    status: t.status === 'open' ? 'в работе' : t.status === 'completed' ? 'выполнена' : 'отменена',
+    status: statusText(t),
     completed_at: t.completed_at, ...(t.completed_at ? { completed_label: dayLabel(doneDayMoscow(t.completed_at), today) } : {}),
     in_logbook: !!t.logged_at,
     repeat: t.repeat_template_id ? { template_id: t.repeat_template_id, template_title: tpl?.title ?? null, habit: t.is_habit } : null,
@@ -123,22 +133,24 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       const menu = projectsInMenuOrder({ areas: d.areas.filter((a) => !a.deleted_at), projects: d.projects.filter((p) => !p.deleted_at) });
       const areas = d.areas.filter((a) => !a.deleted_at).sort(byOrder);
       const ordered: Task[] = [
+        // Пружина — первая при любой настройке вида (37_ТЗ, раздел 5).
+        ...day.filter((t) => isSpring(t, today)),
         ...day.filter((t) => !t.project_id && !t.area_id),
         ...menu.flatMap((p) => day.filter((t) => t.project_id === p.id)),
         ...areas.flatMap((a) => day.filter((t) => !t.project_id && t.area_id === a.id)),
       ];
-      const shown = new Set(ordered.map((t) => t.id));
-      ordered.push(...day.filter((t) => !shown.has(t.id)), ...evening);
+      const inGroups = new Set(ordered.map((t) => t.id));
+      const tasks = [...new Set([...ordered, ...day.filter((t) => !inGroups.has(t.id)), ...evening])];
       // Суммы — как в шапке «Сегодня»: набор «день» вместе с выполненным сегодня (и перенесённым в Журнал).
       const s = todaySums(todayDayTasks(d.tasks, today, doneDayMoscow));
       return {
         ok: true,
         data: {
-          view: 'Сегодня', date: today, count: ordered.filter((t) => t.status === 'open').length,
+          view: 'Сегодня', date: today, count: tasks.filter((t) => t.status === 'open').length,
           sums: { left: fmtMin(s.left), planned: fmtMin(s.planned), done_tasks: s.done, total_tasks: s.total },
-          overdue: ordered.filter((t) => t.status === 'open' && t.when_date! < today).length,
+          overdue: tasks.filter((t) => t.status === 'open' && t.when_date! < today).length,
           evening: evening.length,
-          tasks: view(ordered),
+          tasks: view(tasks),
         },
       };
     }
@@ -149,7 +161,8 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       if (from > to) return { ok: false, error: `Начало (${from}) позже конца (${to})` };
       const start = from <= today ? addDays(today, 1) : from;
       const list = d.tasks.filter((t) => visible(t, done) && !t.someday && t.when_date !== null && t.when_date >= start && t.when_date <= to)
-        .sort((a, b) => (a.when_date! < b.when_date! ? -1 : a.when_date! > b.when_date! ? 1 : a.today_order - b.today_order));
+        .sort((a, b) => (a.when_date! < b.when_date! ? -1 : a.when_date! > b.when_date! ? 1
+          : Number(isSpring(b, b.when_date!)) - Number(isSpring(a, a.when_date!)) || a.today_order - b.today_order));
       const days = new Map<string, Task[]>();
       for (const t of list) days.set(t.when_date!, [...(days.get(t.when_date!) ?? []), t]);
       return {

@@ -62,8 +62,11 @@ export function dayLabel(s: string, today: string) {
   if (diff === 0) return 'сегодня';
   if (diff === 1) return 'завтра';
   if (diff === -1) return 'вчера';
-  return `${WD_SHORT[parseISO(s).getDay()]} ${shortDate(s)}`;
+  return weekdayDate(s);
 }
+
+/** «вт 29 дек.» */
+export const weekdayDate = (s: string) => `${WD_SHORT[parseISO(s).getDay()]} ${shortDate(s)}`;
 
 /** Минуты → «ч:мм» (0:15, 1:30, 12:45). */
 export function fmtMin(m: number) {

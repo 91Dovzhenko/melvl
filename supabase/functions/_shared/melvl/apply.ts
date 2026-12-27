@@ -2,13 +2,14 @@
 // предпросмотр строками и предупреждения. На вход — снимок данных, на выход — список вставок, изменений и RPC.
 // Запись в базу здесь не делается: при dry_run сервер возвращает только preview / warnings.
 import type { Area, LogMode, Project, RepeatKind, RepeatRule, RepeatUnit, Skill, Snapshot, Task } from './types.ts';
-import { addDays, dayLabel, doneDayMoscow, fmtMin, shortDate, todayMoscow } from './dates.ts';
+import { addDays, dayLabel, doneDayMoscow, fmtMin, shortDate, todayMoscow, weekdayDate } from './dates.ts';
 import { LONG_TASK_MIN, REPEAT_EVERY_MAX } from './constants.ts';
 import { completeFields, logNowTargets } from './logbook.ts';
 import { areaTasksOf, isOver, projectLimit, projectTasksOf } from './limits.ts';
 import { daySum, orderAfter } from './views.ts';
 import { describe, periodStart, repeatFirst, repeatNext, resumeDate } from './repeat.ts';
 import { applyNotesEdit, NOTE_FIELDS, NOTES_CHANGED, notesPreview, notesVersion, parseNotesEdit, type NotesEdit } from './notes.ts';
+import { canBeSpring, isSpring, keepSpring, springDay, springFields, springOthers, springTarget } from './spring.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
   type Parsed,
@@ -72,6 +73,8 @@ const FIELDS: Record<string, string[]> = {
   set_repeat: ['task', ...RULE_FIELDS],
   update_repeat: ['task', 'title', 'estimate', 'skill', 'project', 'area', 'inbox', 'evening', ...NOTE_FIELDS, ...RULE_FIELDS, 'open_copy'],
   stop_repeat: ['task'],
+  set_spring: ['task', 'day'],
+  clear_spring: ['task'],
 };
 export const OPERATIONS = Object.keys(FIELDS);
 
@@ -315,7 +318,8 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     const update = (table: TableName, id: string, changes: Record<string, unknown>, notes?: NotesGuard) => {
       effects.push(() => {
         const row = (st[table] as (Task | Project | Area)[]).find((x) => x.id === id);
-        if (row) Object.assign(row, changes);
+        // Пометку пружины при переносе снимает триггер базы (0009) — следующие операции пакета должны это видеть.
+        if (row) Object.assign(row, table === 'tasks' ? keepSpring(row as Task, changes as Partial<Task>) : changes);
         writes.push({ op: n, kind: 'update', table, id, changes, ...(notes ? { notes } : {}) });
       });
     };
@@ -357,6 +361,20 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         else err('month_day: число месяца 1–31');
       } else if (has('month_day')) err('month_day — только для monthly');
       return { kind, every, unit, weekdays, month_day };
+    };
+
+    /** Правка снимет пометку с сегодняшней или завтрашней пружины (в базе — триггер). */
+    const losesSpring = (t: Task, changes: Partial<Task>) => !!springDay(t, today) && !springDay({ ...t, ...changes }, today);
+    const springDate = (day: string) => `${dayLabel(day, today)}, ${weekdayDate(day)}`;
+    /** Задача для set_spring / clear_spring: открытая, не шаблон (37_ТЗ, правило 5). */
+    const springArg = () => {
+      if (!has('task')) { err('task: нужен id задачи или ref'); return undefined; }
+      const t = lookup(o.task, 'task', 'task');
+      if (!t || canBeSpring(t)) return t;
+      err(`${q(t.title)} ${t.is_template ? '— шаблон повтора: пружиной бывает обычная задача или копия повтора'
+        : t.status === 'completed' ? 'уже выполнена: пружиной бывает только открытая задача'
+          : 'отменена: пружиной бывает только открытая задача'}`);
+      return undefined;
     };
 
     /** Задача для операций, кроме update/make_project: не шаблон повтора, если не сказано иное. */
@@ -423,6 +441,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if ('estimate_min' in f) parts.push(`оценка → ${f.estimate_min === null ? 'без оценки' : fmtMin(f.estimate_min!)}`);
         if ('project_id' in f) parts.push(`место → ${placeText(f as Task)}`);
         if ('skill_id' in f) parts.push('навык → ' + skillText(f as Task, ('project_id' in f ? f.project_id : t.project_id) ?? null).replace(/^навык: /, ''));
+        if (losesSpring(t, f)) parts.push('пружина снимается');
         lines.push(`Изменить задачу ${q(t.title)}: ${parts.join(' · ') || 'без изменений'}`);
         break;
       }
@@ -596,6 +615,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const first = repeatFirst(kind, every, weekdays, monthDay, start);
         if (first && first <= today && (!end || first <= end)) extra.push('копия на сегодня появится сразу');
         else if (first && (!end || first <= end)) extra.push(`первая копия — ${dayLabel(first, today)}`);
+        if (springDay(t, today)) extra.push('пружина снимается');
         lines.push(`Повторять ${q(t.title)}: ${describe(rule)} · ${extra.join(' · ')}`);
         break;
       }
@@ -691,7 +711,8 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
           const day = shortDate(c.when_date ?? c.repeat_date ?? today);
           if (Object.keys(changes).length || habitMoves) {
             copyText.push(`открытая копия на ${day} тоже меняется`
-              + (own.length ? `, кроме ${own.map((g) => g.except).join(', ')}: там ${own.length === 1 ? own[0].own : 'свои'}` : ''));
+              + (own.length ? `, кроме ${own.map((g) => g.except).join(', ')}: там ${own.length === 1 ? own[0].own : 'свои'}` : '')
+              + (losesSpring(c, changes) ? ', пружина с неё снимается' : ''));
           } else if (own.length) copyText.push(`открытую копию на ${day} не трогаю: там ${own.map((g) => `${g.own} ${g.name}`).join(', ')}`);
           else copyText.push(`открытая копия на ${day} остаётся как есть`);
           if (habitMoves && !args) changes.is_habit = habit; // с RPC флажок копий меняет сама база
@@ -812,6 +833,43 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         lines.push(`Остановить повтор ${q(t.title)} · шаблон станет обычной задачей без срока, уже созданные копии останутся`);
         break;
       }
+
+      case 'set_spring': {
+        const t = springArg();
+        if (has('day') && o.day !== 'today' && o.day !== 'tomorrow') err('day: today или tomorrow');
+        if (opErrors.length || !t) break;
+        const day = o.day === 'today' ? today : o.day === 'tomorrow' ? addDays(today, 1) : springTarget(t, today);
+        if (!day) { err(`у ${q(t.title)} дата не сегодня и не завтра — укажите day: today или tomorrow`); break; }
+        const parts = [`Пружина на ${springDate(day)}: ${q(t.title)}`];
+        if (isSpring(t, day)) { lines.push([...parts, 'уже назначена, без изменений'].join(' · ')); break; }
+        // Прежние — до записи: в списке предпросмотра только те, что видны в приложении.
+        const others = springOthers(st.tasks, t.id, day);
+        const replaced = others.filter((x) => isSpring(x, day) && !x.logged_at);
+        const moved = t.when_date !== day || t.someday;
+        if (moved) parts.push(`когда → ${dayLabel(day, today)}`);
+        if (t.when_evening) parts.push('станет дневной');
+        const from = springDay(t, today);
+        if (from) parts.push(`на ${from === 'today' ? 'сегодня' : 'завтра'} пружины не останется`);
+        if (replaced.length) parts.push(`вместо ${replaced.map((x) => q(x.title)).join(', ')}`);
+        if (t.when_date) touchedDays.add(t.when_date);
+        touchedDays.add(day);
+        // Пишем все поля, даже совпавшие: дату могли сменить после снимка, и триггер снял бы новую пометку.
+        // У прежней пружины пометку снимает тот же триггер.
+        effects.push(() => { for (const x of others) x.spring_date = null; });
+        update('tasks', t.id, { ...springFields(day), ...(t.when_date !== day ? { when_set_at: now } : {}) });
+        lines.push(parts.join(' · '));
+        break;
+      }
+
+      case 'clear_spring': {
+        const t = springArg();
+        if (!t) break;
+        const on = springDay(t, today);
+        if (!on) { err(`${q(t.title)} — не пружина`); break; }
+        update('tasks', t.id, { spring_date: null });
+        lines.push(`Снять пружину: ${q(t.title)} · задача останется на ${on === 'today' ? 'сегодня' : 'завтра'}`);
+        break;
+      }
     }
 
     const decl = declared.get(String(o.ref));
@@ -890,7 +948,7 @@ export function simulateSetRepeat(st: { tasks: Task[]; rules: RepeatRule[] }, ta
   st.rules = [...st.rules.filter((r) => r.task_id !== taskId), rule];
   const t = st.tasks.find((x) => x.id === taskId);
   if (!t) return null;
-  Object.assign(t, { is_template: true, is_habit: a.p_habit, when_date: null, someday: false, status: 'open', completed_at: null, logged_at: null });
+  Object.assign(t, { is_template: true, is_habit: a.p_habit, when_date: null, someday: false, spring_date: null, status: 'open', completed_at: null, logged_at: null });
   for (const c of st.tasks) if (c.repeat_template_id === taskId && c.status === 'open' && !c.deleted_at) c.is_habit = a.p_habit;
   // generate_repeats_for: одна копия на последнюю наступившую дату.
   if (!rule.next_date || rule.next_date > a.p_today || t.deleted_at) return null;
