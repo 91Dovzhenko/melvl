@@ -27,6 +27,39 @@ function autosize(el: HTMLTextAreaElement | null) {
   el.style.height = el.scrollHeight + 'px';
 }
 
+/**
+ * Высота поля по тексту. Меряем при правке и ещё раз, когда текст мог лечь иначе: догрузились стили или шрифт, изменилась
+ * ширина. При открытии сразу по адресу первый замер бывает до стилей и Unbounded — название обрезалось.
+ * Меняется только высота: набранный текст, выделение и фокус не трогаем. shown — поле сейчас на экране.
+ */
+function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, deps: React.DependencyList, shown = true) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { autosize(ref.current); }, deps);
+  useEffect(() => {
+    const el = ref.current;
+    if (!shown || !el) return;
+    let live = true;
+    const again = () => { if (live) autosize(el); };
+    // Свою же правку высоты пропускаем: важна только ширина.
+    let width = -1;
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      again();
+    });
+    ro?.observe(el);
+    window.addEventListener('load', again);
+    document.fonts?.addEventListener('loadingdone', again);
+    void document.fonts?.ready.then(again);
+    return () => {
+      live = false;
+      ro?.disconnect();
+      window.removeEventListener('load', again);
+      document.fonts?.removeEventListener('loadingdone', again);
+    };
+  }, [ref, shown]);
+}
+
 /** Название по месту: клик — редактирование, Enter / уход фокуса — сохранить. */
 export function EditableTitle({ value, placeholder, onSave, autoFocus, focusSignal }: {
   value: string; placeholder: string; onSave: (v: string) => void; autoFocus?: boolean; focusSignal?: number;
@@ -35,7 +68,7 @@ export function EditableTitle({ value, placeholder, onSave, autoFocus, focusSign
   const [v, setV] = useState(value);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { setV(value); }, [value]);
-  useLayoutEffect(() => { autosize(ref.current); }, [v, phone]);
+  useAutosize(ref, [v, phone]);
   useEffect(() => {
     if (!autoFocus && !focusSignal) return;
     // После клика по пункту меню фокус возвращается к кнопке — ставим его в следующем кадре.
@@ -61,9 +94,10 @@ export function EditableNotes({ value, onSave }: { value: string; onSave: (v: st
   const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { setV(value); }, [value]);
-  useLayoutEffect(() => { autosize(ref.current); }, [v, editing]);
   // Заметка с адресом — ссылками (п. 6, 17_ТЗ); клик по тексту — правка.
-  if (!editing && hasLink(v)) {
+  const asLinks = !editing && hasLink(v);
+  useAutosize(ref, [v, editing], !asLinks);
+  if (asLinks) {
     return (
       <div className="notes-edit notes-view" role="button" tabIndex={0} aria-label="Заметки — изменить"
         onClick={() => setEditing(true)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setEditing(true); } }}>
