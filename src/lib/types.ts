@@ -40,6 +40,8 @@ export type Settings = {
   today_view: 'projects' | 'list';
   /** Где показывать пружину дня в «Сегодня»: отдельно наверху или в общем списке (37_ТЗ). */
   spring_place: 'top' | 'list';
+  /** Где стоят приоритетные в «Сегодня»: блоком наверху или в общем списке (39_ТЗ). У проекта — своё поле. */
+  priority_place: 'top' | 'list';
   last_auto_log: string | null;
   /** Последнее открытие «Персонажа» — для точки-бейджа. */
   character_seen_at: string | null;

@@ -401,7 +401,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
           status: 'open', completed_at: null, logged_at: null,
           sort_order: orderAfter(scope, undefined, 'sort_order'),
           today_order: orderAfter(st.tasks.filter((t) => !t.deleted_at), undefined, 'today_order'),
-          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, spring_date: null,
+          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, spring_date: null, is_priority: false,
           // Дата «Когда» поставлена сейчас (как у приложения); new_seen_at не ставим (решение 30 нояб., вариант А).
           when_set_at: f.when_date ? now : null, new_seen_at: null,
           created_at: now, deleted_at: null,
@@ -509,7 +509,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const row: Project = {
           id, area_id: area, name: name0, notes: f.notes ?? t.notes, default_skill_id: f.default_skill_id ?? null,
           is_quest: f.is_quest ?? false, quest_estimate_min: f.quest_estimate_min ?? null, daily_limit_min: f.daily_limit_min ?? null,
-          status: 'open', completed_at: null, logged_at: null, sort_order: endOfProjects(area), deleted_at: null,
+          status: 'open', completed_at: null, logged_at: null, sort_order: endOfProjects(area), deleted_at: null, priority_place: 'list',
         };
         insert('projects', row);
         update('tasks', t.id, { deleted_at: now });
@@ -529,7 +529,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const row: Project = {
           id, area_id: area, name: f.name!, notes: f.notes ?? '', default_skill_id: f.default_skill_id ?? null,
           is_quest: f.is_quest ?? false, quest_estimate_min: f.quest_estimate_min ?? null, daily_limit_min: f.daily_limit_min ?? null,
-          status: 'open', completed_at: null, logged_at: null, sort_order: endOfProjects(area), deleted_at: null,
+          status: 'open', completed_at: null, logged_at: null, sort_order: endOfProjects(area), deleted_at: null, priority_place: 'list',
         };
         insert('projects', row);
         refId = id;

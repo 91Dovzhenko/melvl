@@ -10,7 +10,7 @@ let n = 0;
 const task = (o: Partial<Task>): Task => ({
   id: `t${++n}`, project_id: null, area_id: null, title: '', notes: '', when_date: null, when_evening: false,
   someday: false, estimate_min: null, skill_id: null, deadline: null, status: 'open', completed_at: null,
-  logged_at: null, sort_order: n, today_order: n, repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null,
+  logged_at: null, sort_order: n, today_order: n, repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null, is_priority: false,
   created_at: '', deleted_at: null, ...o,
 });
 
@@ -148,7 +148,7 @@ function timeSlots(): TimeSlot[] {
 
 export const PREVIEW_SEED: Partial<Data> = {
   time_categories: TIME_CATS, time_directions: TIME_DIRS, time_stages: TIME_STAGES, time_slots: timeSlots(),
-  timeProjects: [{ id: 'p11', area_id: 'a3', name: 'Ролик про объективы', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 11, deleted_at: '2026-11-01T10:00:00Z', created_at: '2026-09-15T10:00:00Z' }],
+  timeProjects: [{ id: 'p11', area_id: 'a3', name: 'Ролик про объективы', notes: '', default_skill_id: null, priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 11, deleted_at: '2026-11-01T10:00:00Z', created_at: '2026-09-15T10:00:00Z' }],
   time_week_schedules: [{ id: 'w1', direction_id: 'd1', week_start: dayAdd(mon, -7), days: 0b0011111 }],
   habitGhosts: [habitDeleted, ...habitsLayoutGhosts],
   goals: [
@@ -181,17 +181,17 @@ export const PREVIEW_SEED: Partial<Data> = {
   // Дневной лимит (28_ТЗ): «Запуск нового лендинга» 6:00 — перебор сегодня; «Квартальный отчёт» 3:00 — в лимите;
   // «Курс по рисованию» 1:00 — ровно на лимите сегодня, перебор завтра. У остальных лимита нет.
   projects: [
-    { id: 'p1', area_id: 'a1', name: 'Запуск нового лендинга', notes: 'Черновик структуры готов.', default_skill_id: 's8', daily_limit_min: 360, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
-    { id: 'p2', area_id: 'a1', name: 'Квартальный отчёт для команды с очень длинным названием', notes: '', default_skill_id: 's2', daily_limit_min: 180, is_quest: true, quest_estimate_min: 480, status: 'open', completed_at: null, logged_at: null, sort_order: 2, deleted_at: null },
-    { id: 'p4', area_id: 'a2', name: 'Видеоурок про свет', notes: '', default_skill_id: 's4', is_quest: true, quest_estimate_min: 240, status: 'open', completed_at: null, logged_at: null, sort_order: 3, deleted_at: null },
-    { id: 'p5', area_id: 'a1', name: 'Финмодель для партнёров', notes: '', default_skill_id: 's10', is_quest: true, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 4, deleted_at: null },
-    { id: 'p6', area_id: 'a2', name: 'Курс по монтажу', notes: '', default_skill_id: 's5', is_quest: true, quest_estimate_min: 50, status: 'completed', completed_at: at(5, 18), logged_at: at(5, 23), sort_order: 5, deleted_at: null },
-    { id: 'p7', area_id: 'a3', name: 'Ролик про звук на улице', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 6, deleted_at: null, created_at: '2026-11-08T10:00:00Z' },
-    { id: 'p8', area_id: 'a3', name: 'Ролик про свет', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(7, 18), logged_at: null, sort_order: 7, deleted_at: null, created_at: '2026-10-20T10:00:00Z' },
-    { id: 'p9', area_id: 'a3', name: 'Разбор камер для начинающих — что купить на первый бюджет', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(18, 18), logged_at: at(17, 23), sort_order: 8, deleted_at: null, created_at: '2026-10-01T10:00:00Z' },
-    { id: 'p12', area_id: 'a3', name: 'Ролик про штативы', notes: '', default_skill_id: 's5', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(30, 18), logged_at: at(29, 23), sort_order: 10, deleted_at: null, created_at: '2026-08-20T10:00:00Z' },
-    { id: 'p10', area_id: 'a3', name: 'Идеи для роликов', notes: '', default_skill_id: null, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 9, deleted_at: null, created_at: '2026-09-01T10:00:00Z' },
-    { id: 'p3', area_id: 'a2', name: 'Курс по рисованию', notes: '', default_skill_id: null, daily_limit_min: 60, is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
+    { id: 'p1', area_id: 'a1', name: 'Запуск нового лендинга', notes: 'Черновик структуры готов.', default_skill_id: 's8', daily_limit_min: 360, priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
+    { id: 'p2', area_id: 'a1', name: 'Квартальный отчёт для команды с очень длинным названием', notes: '', default_skill_id: 's2', daily_limit_min: 180, priority_place: 'list', is_quest: true, quest_estimate_min: 480, status: 'open', completed_at: null, logged_at: null, sort_order: 2, deleted_at: null },
+    { id: 'p4', area_id: 'a2', name: 'Видеоурок про свет', notes: '', default_skill_id: 's4', priority_place: 'list', is_quest: true, quest_estimate_min: 240, status: 'open', completed_at: null, logged_at: null, sort_order: 3, deleted_at: null },
+    { id: 'p5', area_id: 'a1', name: 'Финмодель для партнёров', notes: '', default_skill_id: 's10', priority_place: 'list', is_quest: true, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 4, deleted_at: null },
+    { id: 'p6', area_id: 'a2', name: 'Курс по монтажу', notes: '', default_skill_id: 's5', priority_place: 'list', is_quest: true, quest_estimate_min: 50, status: 'completed', completed_at: at(5, 18), logged_at: at(5, 23), sort_order: 5, deleted_at: null },
+    { id: 'p7', area_id: 'a3', name: 'Ролик про звук на улице', notes: '', default_skill_id: 's5', priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 6, deleted_at: null, created_at: '2026-11-08T10:00:00Z' },
+    { id: 'p8', area_id: 'a3', name: 'Ролик про свет', notes: '', default_skill_id: 's5', priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(7, 18), logged_at: null, sort_order: 7, deleted_at: null, created_at: '2026-10-20T10:00:00Z' },
+    { id: 'p9', area_id: 'a3', name: 'Разбор камер для начинающих — что купить на первый бюджет', notes: '', default_skill_id: 's5', priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(18, 18), logged_at: at(17, 23), sort_order: 8, deleted_at: null, created_at: '2026-10-01T10:00:00Z' },
+    { id: 'p12', area_id: 'a3', name: 'Ролик про штативы', notes: '', default_skill_id: 's5', priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'completed', completed_at: at(30, 18), logged_at: at(29, 23), sort_order: 10, deleted_at: null, created_at: '2026-08-20T10:00:00Z' },
+    { id: 'p10', area_id: 'a3', name: 'Идеи для роликов', notes: '', default_skill_id: null, priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 9, deleted_at: null, created_at: '2026-09-01T10:00:00Z' },
+    { id: 'p3', area_id: 'a2', name: 'Курс по рисованию', notes: '', default_skill_id: null, daily_limit_min: 60, priority_place: 'list', is_quest: false, quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, deleted_at: null },
   ],
   tasks: [
     task({ project_id: 'p1', title: 'Собрать тексты для первого экрана', when_date: t, estimate_min: 45, when_set_at: at(1), spring_date: t }),

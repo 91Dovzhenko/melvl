@@ -15,6 +15,8 @@ export type Project = {
   sort_order: number; deleted_at: string | null;
   /** Лимит часов в день, минуты (28_ТЗ, миграция 0008); null / нет — не задан. */
   daily_limit_min?: number | null;
+  /** Где стоят приоритетные задачи проекта: блоком наверху или в общем списке (39_ТЗ, миграция 0010). */
+  priority_place: 'top' | 'list';
   /** Есть в базе; «Проекты» учёта времени — от новых к старым. */
   created_at?: string;
 };
@@ -39,6 +41,8 @@ export type Task = {
   new_seen_at: string | null;
   /** Пружина дня (37_ТЗ, миграция 0009): день, на который задача назначена; null — не пружина. Правила — spring.ts. */
   spring_date: string | null;
+  /** Приоритетная (39_ТЗ, миграция 0010): без неё день не закрыт. Держится, пока не снимут. Правила — priority.ts. */
+  is_priority: boolean;
   created_at: string; deleted_at: string | null;
 };
 

@@ -8,6 +8,7 @@ import type { TimeCategory, TimeDirection, TimeSlot, TimeStage, TimeWeekSchedule
 import type { SlotChange } from './time/day';
 import { motionOrigin } from './motion/origin.ts';
 import { isListed } from './views';
+import { canBePriority, keepPriority, prioritySwap } from '../../supabase/functions/_shared/melvl/priority.ts';
 import { canBeSpring, isSpring, keepSpring, springChanges, springDay, springOnRestore, springOthers } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 export type Data = {
@@ -44,6 +45,8 @@ type Store = Data & {
   setSlots(date: string, changes: SlotChange[]): void;
   /** Назначить задачу пружиной на day (сегодня или завтра) или снять (null). Одна отмена на всё действие (37_ТЗ). */
   setSpring(id: string, day: string | null): void;
+  /** Сделать задачу приоритетной или снять приоритет. Одна отмена на действие (39_ТЗ). */
+  setPriority(id: string, on: boolean): void;
   /** Перечитать данные (например, после отметки копии «после выполнения»). */
   reload(): Promise<void>;
 };
@@ -66,7 +69,7 @@ export function useStore() {
 
 const DEFAULT_SETTINGS: Settings = {
   log_mode: 'manual', today_view: 'projects', last_auto_log: null, character_seen_at: null, tree_layout: null, today_ack_at: null,
-  time_summary_tables: null, time_projects_pick: null, spring_place: 'top',
+  time_summary_tables: null, time_projects_pick: null, spring_place: 'top', priority_place: 'top',
 };
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[];
 const SETTINGS_COLS = SETTINGS_KEYS.join(',');
@@ -77,19 +80,22 @@ const slotKey = (date: string, slot: number) => `slot:${date}:${slot}`;
 
 const now = () => new Date().toISOString();
 
+/** Плашка, когда вместе с приоритетом поменялось время дня (39_ТЗ, правило 4). */
+const SWAP_TOAST = { day: 'Теперь дневная и приоритетная', evening: 'Теперь вечерняя, приоритет снят' };
+
 function defaults<T extends TableName>(table: T, row: Partial<Tables[T]>): Tables[T] {
   const id = row.id ?? crypto.randomUUID();
   const base = { id, deleted_at: null, sort_order: Date.now() / 1000 };
   if (table === 'areas') return { ...base, name: '', ...row } as Tables[T];
   if (table === 'projects') return {
     ...base, area_id: null, name: '', notes: '', default_skill_id: null, is_quest: false,
-    quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, ...row,
+    quest_estimate_min: null, status: 'open', completed_at: null, logged_at: null, priority_place: 'list', ...row,
   } as Tables[T];
   if (table === 'tasks') return {
     ...base, project_id: null, area_id: null, title: '', notes: '', when_date: null, when_evening: false,
     someday: false, estimate_min: null, skill_id: null, deadline: null, status: 'open', completed_at: null,
     logged_at: null, today_order: Date.now() / 1000, repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false,
-    no_skill: false, new_seen_at: null, spring_date: null, created_at: now(), ...row,
+    no_skill: false, new_seen_at: null, spring_date: null, is_priority: false, created_at: now(), ...row,
     // Дата «Когда» поставлена сейчас (руками) — для правила «новых» (в базе то же делает триггер).
     when_set_at: (row as Partial<Task>).when_set_at ?? ((row as Partial<Task>).when_date ? now() : null),
   } as Tables[T];
@@ -132,6 +138,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   const recorder = useRef<UndoStep[] | null>(null);
   /** Идёт отмена: её правки сами в отмену не пишутся. */
   const undoing = useRef(false);
+  /** Плашка про время дня из правки внутри withUndo — вместо сообщения самого действия (39_ТЗ). */
+  const swapToast = useRef<string | null>(null);
   const withUndoRef = useRef<Store['withUndo']>(() => {});
   const undoStack = useRef<{ message: string; steps: UndoStep[]; onUndo?: () => void }[]>([]);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -336,7 +344,10 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
 
   const insert = useCallback(<T extends TableName>(table: T, row: Partial<Tables[T]>) => {
     let full = defaults(table, row);
-    if (table === 'tasks') full = keepSpring(full as Task, full as Task) as Tables[T];
+    if (table === 'tasks') {
+      const t = keepPriority({}, full as Task); // новая: приоритет главнее вечера; пружина — после (39_ТЗ)
+      full = keepSpring(t, t) as Tables[T];
+    }
     recorder.current?.push({ kind: 'insert', table, id: full.id });
     motionOrigin.markLocal();
     const undisplace = displaceSpring(full.id, table === 'tasks' ? (full as Task).spring_date : null);
@@ -364,7 +375,15 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     const prev = (dataRef.current[table] as Tables[T][]).find((r) => r.id === id);
     if (!prev) return;
     // Пружина (37_ТЗ, правило 3): перенос, вечер, «Когда-нибудь» снимают пометку — до записи отмены, чтобы ⌘Z вернул и дату, и её.
-    const changes = (table === 'tasks' ? keepSpring(prev as Task, input as Partial<Task>) : input) as Partial<Tables[T]>;
+    // До неё — «либо приоритетная, либо вечерняя» (39_ТЗ, правило 4): так правило работает из всех мест сразу.
+    const changes = (table === 'tasks' ? keepSpring(prev as Task, keepPriority(prev as Task, input as Partial<Task>)) : input) as Partial<Tables[T]>;
+    // Поменялось время дня — плашка с «Отменить», откуда бы ни пришла правка; у перетаскивания — вместо его сообщения.
+    const swap = table === 'tasks' && !undoing.current ? prioritySwap(prev as Task, changes as Partial<Task>) : null;
+    if (swap && !recorder.current) {
+      withUndoRef.current(SWAP_TOAST[swap], () => patch(table, id, input));
+      return;
+    }
+    if (swap) swapToast.current = SWAP_TOAST[swap];
     // «Когда» из карточки, меню и ⌘S в отмену не пишется; если такой правкой сняли пружину — ⌘Z должен её вернуть.
     if (table === 'tasks' && changes !== input && !recorder.current && !undoing.current && springDay(prev as Task, todayISO())) {
       withUndoRef.current('Дата изменена', () => patch(table, id, input), undefined, true);
@@ -525,13 +544,15 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
   // quiet — без плашки «Отменить» (перестановка перетаскиванием): ⌘Z всё равно отменяет.
   const withUndo = useCallback((message: string, fn: () => void, onUndo?: () => void, quiet?: boolean) => {
     recorder.current = [];
+    swapToast.current = null;
     try { fn(); } finally {
       const steps = recorder.current;
       recorder.current = null;
       if (steps.length) {
-        undoStack.current.push({ message, steps, onUndo });
+        const swapped = swapToast.current;
+        undoStack.current.push({ message: swapped ?? message, steps, onUndo });
         if (undoStack.current.length > 20) undoStack.current.shift();
-        if (!quiet) toast(message, { label: 'Отменить', run: () => { undo(); } });
+        if (swapped || !quiet) toast(swapped ?? message, { label: 'Отменить', run: () => { undo(); } });
         // «Отменить» отменяет последнее действие: висящая плашка прошлого действия отменила бы уже это.
         else setToastMsg((m) => (m?.action ? null : m));
       }
@@ -551,6 +572,13 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     if ((day !== today && day !== addDays(today, 1)) || !canBeSpring(t) || isSpring(t, day)) return;
     const replaced = springOthers(dataRef.current.tasks, id, day).some((x) => isSpring(x, day) && isListed(x));
     withUndo(replaced ? 'Пружина заменена' : 'Пружина назначена', () => patch('tasks', id, springChanges(t, day)), undefined, !replaced);
+  }, [patch, withUndo]);
+
+  const setPriority = useCallback((id: string, on: boolean) => {
+    const t = dataRef.current.tasks.find((x) => x.id === id);
+    if (!t || !canBePriority(t) || !!t.is_priority === on) return;
+    // Без плашки; вечерняя становится дневной — плашку поставит patch.
+    withUndo(on ? 'Задача приоритетная' : 'Приоритет снят', () => patch('tasks', id, { is_priority: on }), undefined, true);
   }, [patch, withUndo]);
 
   const patchSettings = useCallback((changes: Partial<Settings>) => {
@@ -610,8 +638,8 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
     await load();
   }, [offline, load]);
 
-  const value = useMemo(() => ({ ...data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring }),
-    [data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring]);
+  const value = useMemo(() => ({ ...data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring, setPriority }),
+    [data, insert, patch, remove, withUndo, undo, toast, patchSettings, setRepeat, stopRepeat, reload, setSlots, setSpring, setPriority]);
 
   return (
     <Ctx.Provider value={value}>
@@ -736,7 +764,7 @@ function generateLocal(d: Data, today: string): Data {
       tasks = [...tasks, { ...t, id: crypto.randomUUID(), is_template: false, when_date: nd, someday: false,
         status: 'open', completed_at: null, logged_at: null, deadline: null, today_order: Date.now() / 1000,
         repeat_template_id: t.id, repeat_date: nd, is_habit: r.is_habit, created_at: new Date().toISOString(),
-        // no_skill — от шаблона (через ...t); дата копии поставлена сейчас, «видел» — нет (как в базе).
+        // no_skill и is_priority — от шаблона (через ...t); дата копии поставлена сейчас, «видел» — нет (как в базе).
         when_set_at: new Date().toISOString(), new_seen_at: null }];
     }
     let next: string | null = r.kind === 'after_completion' ? null : repeatNext(r.kind, r.every, r.weekdays, r.month_day, r.anchor_date, nd);
