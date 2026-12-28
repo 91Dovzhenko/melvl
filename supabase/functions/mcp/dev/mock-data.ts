@@ -23,6 +23,7 @@ export const MOCK_ROWS = {
     row({ id: 't1', title: 'Купить доски', project_id: 'p1', when_date: T, estimate_min: 30, today_order: 2, is_priority: true }),
     row({ id: 't2', title: 'Нарисовать ёжика на крыше', project_id: 'p1', when_date: addDays(T, -2), estimate_min: 45 }),
     row({ id: 't2b', title: 'Повесить полку', area_id: 'a1', when_date: T, spring_date: T, estimate_min: 20, sort_order: 14, is_priority: true }),
+    row({ id: 't5', title: 'Полистать каталог', when_date: T, estimate_min: 10, today_order: 3 }),
     row({ id: 't3', title: 'Забронировать отель', project_id: 'p2', when_date: T, when_evening: true, estimate_min: 15 }),
     row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
@@ -33,8 +34,12 @@ export const MOCK_ROWS = {
     row({ id: 'tpl-rls', title: 'Чужой повтор', is_template: true, sort_order: 13 }),
   ],
   repeat_rules: ['tpl', 'tpl2', 'tpl-rls'].map((task_id) => ({ task_id, kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: addDays(T, -5), next_date: addDays(T, 1), end_date: null, is_habit: true })),
-  settings: [{ log_mode: 'manual' }],
+  settings: [{ log_mode: 'manual', today_view: 'list', priority_place: 'top', spring_place: 'top' }],
 };
+
+/** Удалённая задача: в снимок не попадает, читается только по id. */
+export const DELETED_ID = '00000000-0000-4000-8000-0000000000d1';
+export const DELETED = [row({ id: DELETED_ID, title: 'Старый список', deleted_at: at(T) })];
 
 export const WRITES: string[] = [];
 

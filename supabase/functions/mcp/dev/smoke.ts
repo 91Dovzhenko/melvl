@@ -2,7 +2,7 @@
 // Поднимает заглушку PostgREST с выдуманными строками, подписывает тестовый токен ES256 своим ключом,
 // запускает функцию и вызывает OAuth-discovery и инструменты по протоколу MCP.
 // Запуск (из supabase/functions/mcp): deno run -A --config deno.json dev/smoke.ts
-import { FRESH, MOCK_ROWS, SAVED, WRITES } from './mock-data.ts';
+import { DELETED, DELETED_ID, FRESH, MOCK_ROWS, SAVED, WRITES } from './mock-data.ts';
 
 const MOCK_PORT = 54399, FN_PORT = 54398;
 const SUPABASE_URL = `http://127.0.0.1:${MOCK_PORT}`;
@@ -51,6 +51,7 @@ const mock = Deno.serve({ port: MOCK_PORT, hostname: '127.0.0.1', onListen() {} 
     const hidden = !row || id === 't-rls' || (url.searchParams.get('deleted_at') === 'is.null' && (row as { deleted_at?: unknown }).deleted_at);
     return Response.json(hidden ? [] : [row]);
   }
+  if (one?.startsWith('in.')) return Response.json(table === 'tasks' ? DELETED.filter((r) => one.includes(r.id)) : []); // удалённые, на которые ссылается пакет
   const rows = (MOCK_ROWS as Record<string, unknown[]>)[table] ?? [];
   if ((req.headers.get('accept') ?? '').includes('vnd.pgrst.object')) return Response.json(rows[0] ?? null);
   const [a, b] = (req.headers.get('range') ?? '0-999').split('-').map(Number);
@@ -116,7 +117,7 @@ try {
   check('initialize → 200', init.status === 200, JSON.stringify(init.body).slice(0, 300));
   check('инструкция сервера на месте', /dry_run: true/.test(init.body?.result?.instructions ?? ''), JSON.stringify(init.body).slice(0, 300));
   const list = await rpc(tok, 'tools/list');
-  check('версия сервера 0.6.0', init.body?.result?.serverInfo?.version === '0.6.0', JSON.stringify(init.body?.result?.serverInfo));
+  check('версия сервера 0.7.0', init.body?.result?.serverInfo?.version === '0.7.0', JSON.stringify(init.body?.result?.serverInfo));
   const names = (list.body?.result?.tools ?? []).map((t: { name: string }) => t.name).sort();
   check('шесть инструментов: пять чтения + melvl_apply', JSON.stringify(names) === JSON.stringify(['melvl_apply', 'melvl_list_repeats', 'melvl_list_tasks', 'melvl_logbook', 'melvl_overview', 'melvl_search_tasks']), JSON.stringify(names));
   check('чтение помечено «только чтение», melvl_apply — нет', (list.body?.result?.tools ?? []).every((t: any) => (t.name === 'melvl_apply') !== (t.annotations?.readOnlyHint === true)));
@@ -134,7 +135,7 @@ try {
   const ov = await call('melvl_overview');
   check('overview: сегодня по Москве и проекты', !ov.isError && /^\d{4}-\d{2}-\d{2}$/.test(ov.data?.today) && ov.data?.projects?.length === 3, JSON.stringify(ov.raw).slice(0, 400));
   const td = await call('melvl_list_tasks', { view: 'today' });
-  check('list_tasks today: задачи и суммы', !td.isError && td.data?.tasks?.length === 4 && typeof td.data?.sums?.left === 'string', JSON.stringify(td.raw).slice(0, 400));
+  check('list_tasks today: задачи и суммы', !td.isError && td.data?.tasks?.length === 5 && typeof td.data?.sums?.left === 'string', JSON.stringify(td.raw).slice(0, 400));
   const bad = await call('melvl_list_tasks', { view: 'project' });
   check('list_tasks project без id → ошибка инструмента', bad.isError, JSON.stringify(bad.raw).slice(0, 300));
   const full = await call('melvl_list_tasks', { view: 'project', project_id: 'p3' });
@@ -225,7 +226,7 @@ try {
   WRITES.length = 0;
 
   // 4е. Приоритетные (39_ТЗ).
-  check('приоритет: пружина → приоритетные → остальное, поле priority, сумма вместе с пружиной', JSON.stringify(td.data?.tasks?.map((t: any) => [t.id, t.priority])) === JSON.stringify([['t2b', true], ['t1', true], ['t2', false], ['t3', false]])
+  check('приоритет: пружина → приоритетные → остальное, поле priority, сумма вместе с пружиной', JSON.stringify(td.data?.tasks?.map((t: any) => [t.id, t.priority])) === JSON.stringify([['t2b', true], ['t1', true], ['t2', false], ['t5', false], ['t3', false]])
     && td.data.sums.priority_left === '0:50', JSON.stringify(td.data?.sums) + JSON.stringify(td.data?.tasks?.map((t: any) => [t.id, t.priority])));
   check('приоритет: в повторах, в инструкции и в описании melvl_apply', rp.data?.repeats?.every((r: any) => r.priority === false) && /без которой день не закрыт/.test(init.body?.result?.instructions ?? '') && /priority: true \| false/.test(applyTool?.description ?? ''));
   const both = await call('melvl_apply', { operations: [{ op: 'create_task', title: 'Х', when: 'evening', priority: true }, { op: 'update_task', task: 't4', priority: true }], dry_run: false });
@@ -237,6 +238,25 @@ try {
   check('приоритет, dry_run: false → записи по порядку, без изменений — без записи', !real39.isError && JSON.stringify(WRITES) === JSON.stringify([
     `insert tasks ${real39.data?.refs?.c}`, 'update tasks t3 is_priority,when_evening', 'update tasks t1 when_date,when_evening,someday,is_priority', 'update tasks tpl is_priority']), JSON.stringify(real39.raw).slice(0, 300) + WRITES.join('; '));
   WRITES.length = 0;
+
+  // 4ж. Порядок (40_ТЗ).
+  check('порядок: настройки вида из базы, created_at у задачи', td.data?.today_view === 'list' && td.data.priority_place === 'top' && td.data.spring_place === 'top' && !!td.data.tasks[0].created_at, JSON.stringify(td.raw).slice(0, 300));
+  check('порядок: операции и undo — в инструкции и в описании melvl_apply', [init.body?.result?.instructions ?? '', applyTool?.description ?? ''].every((s) => /sort_tasks/.test(s) && /move_task/.test(s) && /«Верни как было».*undo/.test(s)));
+  const sort40 = [{ op: 'sort_tasks', view: 'today', by: 'estimate' }];
+  const move40 = { op: 'move_task', task: 'k1', view: 'inbox', to: 'first' };
+  const badMove = await call('melvl_apply', { operations: [...sort40, move40], dry_run: false });
+  check('порядок: задачи нет в списке → ошибка, ничего не записано', badMove.isError && /нет в списке «Входящие»/.test(badMove.data?.errors?.[0]?.message ?? '') && WRITES.length === 0, JSON.stringify(badMove.raw).slice(0, 300));
+  const gone40 = await call('melvl_apply', { operations: [{ op: 'sort_tasks', view: 'inbox', order: [DELETED_ID] }], dry_run: true });
+  check('порядок: удалённая задача в order → «удалена», а не «не найдена»', gone40.isError && /„Старый список“ удалена/.test(gone40.data?.errors?.[0]?.message ?? ''), JSON.stringify(gone40.raw).slice(0, 300));
+  const pack40 = [...sort40, { op: 'move_task', task: 't-late', view: 'inbox', before: 't-rls' }];
+  const dry40 = await call('melvl_apply', { operations: pack40, dry_run: true });
+  check('порядок, dry_run: true → предпросмотр по группам, в базу НЕ записано ничего', !dry40.isError && dry40.data?.preview?.length === 2 && /Дневные: 1\) Полистать каталог 0:10 · 2\) Нарисовать ёжика на крыше 0:45/.test(dry40.data.preview[0]) && WRITES.length === 0, JSON.stringify(dry40.raw).slice(0, 500) + WRITES.join('; '));
+  const real40 = await call('melvl_apply', { operations: pack40, dry_run: false });
+  check('порядок, dry_run: false → только поля порядка, по записи на задачу; в ответе undo', !real40.isError && WRITES.length > 1 && WRITES.slice(0, -1).every((w) => w.endsWith(' today_order')) && WRITES.at(-1) === 'update tasks t-late sort_order'
+    && new Set(WRITES).size === WRITES.length && real40.data?.undo?.[0]?.op === 'sort_tasks' && Array.isArray(real40.data.undo[0].order), JSON.stringify(real40.raw).slice(0, 500) + WRITES.join('; '));
+  WRITES.length = 0;
+  const back40 = await call('melvl_apply', { operations: real40.data?.undo, dry_run: true });
+  check('порядок: undo принимается как обычный пакет', !back40.isError && back40.data?.preview?.length === 1 && WRITES.length === 0, JSON.stringify(back40.raw).slice(0, 300));
 
   // 5. Запросы к базе — с токеном пользователя и publishable-ключом.
   check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));

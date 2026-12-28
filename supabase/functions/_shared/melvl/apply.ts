@@ -13,7 +13,7 @@ import { canBePriority, keepPriority } from './priority.ts';
 import { canBeSpring, isSpring, keepSpring, springDay, springFields, springOthers, springTarget } from './spring.ts';
 import { sortedAs, sortedBy, type SortBy } from './order.ts';
 import {
-  byProjects, changedGroups, moveIn, screenGroups, SORT_VIEWS, sortAll, sortGroups, undoOrders, type ListOf, type OrderFields, type SortView,
+  byProjects, changedGroups, moveIn, screenGroups, SORT_VIEWS, sortAll, sortGroups, undoOrders, type ListOf, type OrderFields, type SortGroup, type SortView,
 } from './sorting.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
@@ -974,12 +974,15 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
 
         const after = withOrder(changes);
         const text = changedGroups(screenGroups(st, list, today, isSimulated), screenGroups(after, list, today, isSimulated));
-        const moved = changedGroups(groups, sortGroups(after, list, today, isSimulated)).length > 0;
-        const inProjects = [...changes].some(([id, c]) => 'sort_order' in c && open.get(id)?.project_id);
+        // Сменилась ли последовательность — или только номера у совпадающих (правка 1 после шага 1).
+        const sorted = sortGroups(after, list, today, isSimulated);
+        const reordered = (f: (g: SortGroup) => boolean) => changedGroups(groups.filter(f), sorted.filter(f)).length > 0;
+        const moved = reordered(() => true);
+        const inProjects = reordered((g) => g.key === 'sort_order' && !!g.tasks[0].project_id);
         const out = [head, ...text];
         if (!moved) out[0] += ' · порядок тот же, но у части задач совпадают номера — закрепляю его';
         else if (!text.length) {
-          out.push(byProjects(st, list) && ![...changes.values()].some((c) => 'sort_order' in c)
+          out.push(byProjects(st, list) && !reordered((g) => g.key === 'sort_order')
             ? 'На экране ничего не меняется, общий порядок виден в «Списком».' : 'На экране сейчас ничего не меняется.');
         }
         const rest = has('order') ? [...open.values()].filter((t) => !ids.includes(t.id)) : [];

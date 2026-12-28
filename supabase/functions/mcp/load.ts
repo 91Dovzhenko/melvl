@@ -25,7 +25,7 @@ export class LoadError extends Error {
 
 /**
  * Всё неудалённое: области, проекты, задачи (включая Журнал — для итогов), навыки (и скрытые — для названий),
- * правила повторов, режим Журнала.
+ * правила повторов, из настроек — режим Журнала и вид «Сегодня» (40_ТЗ).
  */
 export async function loadSnapshot(sb: Client): Promise<Snapshot> {
   const [areas, projects, tasks, skills, rules, settings] = await Promise.all([
@@ -34,17 +34,21 @@ export async function loadSnapshot(sb: Client): Promise<Snapshot> {
     all(() => sb.from('tasks').select('*').is('deleted_at', null).order('sort_order').order('id'), 'tasks'),
     all(() => sb.from('skills').select('*').is('deleted_at', null).order('sort_order').order('id'), 'skills'),
     all(() => sb.from('repeat_rules').select('task_id,kind,every,unit,weekdays,month_day,anchor_date,next_date,end_date,is_habit').order('task_id'), 'repeat_rules'),
-    sb.from('settings').select('log_mode').maybeSingle(),
+    sb.from('settings').select('log_mode,today_view,priority_place,spring_place').maybeSingle(),
   ]);
   if (settings.error) throw new LoadError('settings', settings.error.message);
   return {
     areas, projects, tasks, skills, rules,
-    log_mode: (settings.data?.log_mode ?? 'manual') as Snapshot['log_mode'],
+    // Строки настроек нет — умолчания приложения (DEFAULT_SETTINGS в store.tsx).
+    log_mode: settings.data?.log_mode ?? 'manual',
+    today_view: settings.data?.today_view ?? 'projects',
+    priority_place: settings.data?.priority_place ?? 'top',
+    spring_place: settings.data?.spring_place ?? 'top',
   } as Snapshot;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FIELDS: Record<string, 'tasks' | 'projects' | 'areas'> = { task: 'tasks', project: 'projects', area: 'areas' };
+const FIELDS: Record<string, 'tasks' | 'projects' | 'areas'> = { task: 'tasks', before: 'tasks', after: 'tasks', order: 'tasks', project: 'projects', area: 'areas' };
 
 /**
  * Удалённые строки, на которые ссылается пакет по id, — чтобы проверка сказала «удалена», а не «не найдена».
@@ -57,8 +61,8 @@ export async function withReferencedDeleted(sb: Client, snap: Snapshot, operatio
   for (const o of operations) {
     if (!o || typeof o !== 'object') continue;
     for (const [field, table] of Object.entries(FIELDS)) {
-      const v = (o as Record<string, unknown>)[field];
-      if (typeof v === 'string' && UUID.test(v) && !known.has(v)) want[table].add(v);
+      const v = (o as Record<string, unknown>)[field]; // order — список id (sort_tasks)
+      for (const id of Array.isArray(v) ? v : [v]) if (typeof id === 'string' && UUID.test(id) && !known.has(id)) want[table].add(id);
     }
   }
   const out = { ...snap, tasks: [...snap.tasks], projects: [...snap.projects], areas: [...snap.areas] };

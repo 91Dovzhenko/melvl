@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planBatch, type Plan } from '../apply.ts';
+import { SERVER_INSTRUCTIONS } from '../constants.ts';
 import { applyBatch, type ApplyResult, type Db } from '../execute.ts';
 import { permute } from '../order.ts';
 import { listTasks } from '../read.ts';
@@ -117,6 +118,19 @@ test('з) повтор «а» — порядок не меняется, 0 зап
     assert.equal(p.writes.length, 0);
     assert.equal(p.preview[0], '1. Сортировка «Сегодня»: по оценке, от коротких к длинным · порядок не меняется');
   }
+});
+
+test('ж3) правка 1: «По проектам», поменялись только номера — в предпросмотре одна строка, без фразы о проектах', () => {
+  const s = snapshot({ projects: [project('site', 'Сайт')], tasks: [
+    task('X', 'Обновить обложку', { project_id: 'site', when_date: T, sort_order: 5, today_order: 1, estimate_min: 5 }),
+    task('Y', 'Проверить звук', { project_id: 'site', when_date: T, sort_order: 5, today_order: 2, estimate_min: 9 })] });
+  const p = plan(s, EST);
+  assert.equal(p.writes.length, 1);
+  assert.equal(p.preview[0], '1. Сортировка «Сегодня»: по оценке, от коротких к длинным · порядок тот же, но у части задач совпадают номера — закрепляю его');
+  // Общий порядок поменялся, в проекте — только номера: о проектах — ни слова.
+  s.tasks.push(task('G', 'Полить цветы', { when_date: T, today_order: 9, estimate_min: 1 }));
+  const g = plan(s, EST);
+  assert.equal(g.preview[0], '1. Сортировка «Сегодня»: по оценке, от коротких к длинным\n   На экране ничего не меняется, общий порядок виден в «Списком».');
 });
 
 /** Проект: две на сегодня, две без даты, шаблон на 5 янв. и задача на тот же день. */
@@ -240,6 +254,12 @@ test('р) чтение: «Планы» — по sort_order, «Сегодня» �
   const p = read(mix(base()));
   assert.equal(p.tasks.map((t) => t.id).join(' '), 'A B C D E F');
   assert.deepEqual([p.today_view, p.priority_place, p.spring_place, p.tasks[0].created_at], ['projects', 'top', 'top', '2026-11-01T10:00:00Z']);
+});
+
+test('инструкция: сортировка, уточнить список, «верни как было» — из undo', () => {
+  assert.match(SERVER_INSTRUCTIONS, /sort_tasks, передвинуть одну задачу — move_task/);
+  assert.match(SERVER_INSTRUCTIONS, /Не назван список — уточни/);
+  assert.match(SERVER_INSTRUCTIONS, /«Верни как было».*из undo последнего ответа/);
 });
 
 test('с) сбой на второй записи — stopped, partial; повторный вызов доводит порядок до конца', async () => {
