@@ -1,7 +1,7 @@
 // melvl_apply без сети (30_ТЗ, 2.3; 35_ТЗ — заметки, update_repeat, завершение проекта): проверка пакета, разрешение ref, записи для каждой операции,
 // предпросмотр строками и предупреждения. На вход — снимок данных, на выход — список вставок, изменений и RPC.
 // Запись в базу здесь не делается: при dry_run сервер возвращает только preview / warnings.
-import type { Area, LogMode, Project, RepeatKind, RepeatRule, RepeatUnit, Skill, Snapshot, Task } from './types.ts';
+import type { Area, Project, RepeatKind, RepeatRule, RepeatUnit, Snapshot, Task } from './types.ts';
 import { addDays, dayLabel, doneDayMoscow, fmtMin, shortDate, todayMoscow, weekdayDate } from './dates.ts';
 import { LONG_TASK_MIN, REPEAT_EVERY_MAX } from './constants.ts';
 import { completeFields, logNowTargets } from './logbook.ts';
@@ -11,6 +11,10 @@ import { describe, periodStart, repeatFirst, repeatNext, resumeDate } from './re
 import { applyNotesEdit, NOTE_FIELDS, NOTES_CHANGED, notesPreview, notesVersion, parseNotesEdit, type NotesEdit } from './notes.ts';
 import { canBePriority, keepPriority } from './priority.ts';
 import { canBeSpring, isSpring, keepSpring, springDay, springFields, springOthers, springTarget } from './spring.ts';
+import { sortedAs, sortedBy, type SortBy } from './order.ts';
+import {
+  byProjects, changedGroups, moveIn, screenGroups, SORT_VIEWS, sortAll, sortGroups, undoOrders, type ListOf, type OrderFields, type SortView,
+} from './sorting.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
   type Parsed,
@@ -46,7 +50,9 @@ export type Write =
 export type PlanError = { op: number; message: string };
 
 export type Plan =
-  | { ok: true; preview: string[]; warnings: string[]; writes: Write[]; refs: Record<string, string> }
+  | { ok: true; preview: string[]; warnings: string[]; writes: Write[]; refs: Record<string, string>;
+    /** Как вернуть порядок до sort_tasks (40_ТЗ, 3.5): готовые операции; op — номер сортировки, которую отменяет. */
+    undo: { op: number; operation: Operation }[] }
   | { ok: false; errors: PlanError[] };
 
 export type PlanContext = { now: Date; newId?: () => string };
@@ -76,6 +82,8 @@ const FIELDS: Record<string, string[]> = {
   stop_repeat: ['task'],
   set_spring: ['task', 'day'],
   clear_spring: ['task'],
+  sort_tasks: ['view', 'project', 'date', 'by', 'order', 'desc'],
+  move_task: ['task', 'view', 'project', 'to', 'before', 'after'],
 };
 export const OPERATIONS = Object.keys(FIELDS);
 
@@ -119,7 +127,7 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // ───────────── Планировщик ─────────────
 
-type State = { tasks: Task[]; projects: Project[]; areas: Area[]; skills: Skill[]; rules: RepeatRule[]; log_mode: LogMode };
+type State = Snapshot;
 type RefEntry = { kind: RefKind; op: number; id: string | null };
 
 /**
@@ -139,6 +147,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
   const st: State = {
     tasks: snap.tasks.map((t) => ({ ...t })), projects: snap.projects.map((p) => ({ ...p })),
     areas: snap.areas.map((a) => ({ ...a })), skills: snap.skills, rules: snap.rules.map((r) => ({ ...r })), log_mode: snap.log_mode,
+    today_view: snap.today_view, priority_place: snap.priority_place, spring_place: snap.spring_place,
   };
   const before = { tasks: snap.tasks, projects: snap.projects, areas: snap.areas };
 
@@ -160,6 +169,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
   const writes: Write[] = [];
   const preview: string[] = [];
   const warnings: string[] = [];
+  const undo: { op: number; list: ListOf; order: string[] }[] = [];
   /** Задачи, у которых в пакете задана оценка, — для предупреждения «длиннее 0:30». */
   const estimated = new Set<string>();
   /** Даты, которые трогает пакет, — для предупреждений о лимите. */
@@ -395,6 +405,26 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       if (t && t.is_template && !allowTemplate) { err(`${q(t.title)} — шаблон повтора: отметки ставятся копиям, сам повтор меняется через update_repeat`); return undefined; }
       return t;
     };
+
+    /** Список для sort_tasks и move_task (40_ТЗ, раздел 3). */
+    const listArg = (): ListOf | undefined => {
+      const view = o.view as SortView;
+      if (!SORT_VIEWS.includes(view)) { err(`view: одно из ${SORT_VIEWS.join(', ')}`); return undefined; }
+      if (view !== 'project') {
+        if (has('project')) err('project — только для view: project');
+        return { view };
+      }
+      if (!has('project')) { err('project: нужен id проекта или ref'); return undefined; }
+      const project = lookup(o.project, 'project', 'project');
+      return project && { view, project };
+    };
+    const listName = (l: ListOf) => (l.view === 'inbox' ? '«Входящие»' : l.view === 'today' ? '«Сегодня»'
+      : l.view === 'plans' ? '«Планы»' + (l.date ? `, ${dayLabel(l.date, today)}` : '') : `проекта ${q(l.project!.name)}`);
+    /** Записать новый порядок: одна задача — одна запись. */
+    const writeOrder = (m: OrderFields) => { for (const [id, changes] of m) update('tasks', id, changes); };
+    /** Состояние с новым порядком — для предпросмотра. */
+    const withOrder = (m: OrderFields): State => ({ ...st, tasks: st.tasks.map((t) => ({ ...t, ...m.get(t.id) })) });
+    const closedText = (t: Task) => (t.status === 'completed' ? 'уже выполнена' : 'отменена');
 
     switch (name) {
       case 'create_task': {
@@ -904,6 +934,92 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         lines.push(`Снять пружину: ${q(t.title)} · задача останется на ${on === 'today' ? 'сегодня' : 'завтра'}`);
         break;
       }
+
+      case 'sort_tasks': {
+        const list = listArg();
+        if (has('date')) {
+          if (list && list.view !== 'plans') err('date — только для view: plans');
+          const d = take(parseDate(o.date, today, 'date'));
+          if (d && d <= today) err(`date: ${d} не в будущем — в «Планах» только дни после сегодня`);
+          else if (d && list) list.date = d;
+        }
+        if (has('by') === has('order')) err('нужно ровно одно из двух: by или order');
+        if (has('by') && o.by !== 'estimate' && o.by !== 'created') err('by: estimate или created; другой критерий — свой порядок в order');
+        if (has('desc') && typeof o.desc !== 'boolean') err('desc: true или false');
+        if (o.desc === true && has('order')) err('desc — только вместе с by: в order порядок уже готовый');
+        if (opErrors.length || !list) break;
+        const groups = sortGroups(st, list, today, isSimulated);
+        const open = new Map(groups.flatMap((g) => g.tasks).filter((t) => t.status === 'open').map((t) => [t.id, t]));
+        if (!open.size) { err(`список ${listName(list)} пуст: открытых задач нет`); break; }
+        const ids: string[] = [];
+        if (has('order')) {
+          if (!Array.isArray(o.order) || !o.order.length) { err('order: нужен непустой список id или ref'); break; }
+          for (const v of o.order) {
+            const t = lookup(v, 'task', 'order');
+            if (!t) continue;
+            if (ids.includes(t.id)) err(`order: задача ${q(t.title)} указана дважды`);
+            else if (t.status !== 'open') err(`order: задача ${q(t.title)} ${closedText(t)}`);
+            else if (!open.has(t.id)) err(`order: задачи ${q(t.title)} нет в списке ${listName(list)}`);
+            ids.push(t.id);
+          }
+          if (opErrors.length) break;
+        }
+        const desc = o.desc === true;
+        const changes = sortAll(groups, (ts) => (has('order') ? sortedAs(ts, ids) : sortedBy(ts, o.by as SortBy, desc)));
+        const how = has('order') ? 'в заданном порядке'
+          : o.by === 'estimate' ? `по оценке, ${desc ? 'от длинных к коротким' : 'от коротких к длинным'}`
+            : `по дате создания, ${desc ? 'от новых к старым' : 'от старых к новым'}`;
+        const head = `Сортировка ${listName(list)}: ${how}`;
+        if (!changes.size) { lines.push(`${head} · порядок не меняется`); break; }
+
+        const after = withOrder(changes);
+        const text = changedGroups(screenGroups(st, list, today, isSimulated), screenGroups(after, list, today, isSimulated));
+        const moved = changedGroups(groups, sortGroups(after, list, today, isSimulated)).length > 0;
+        const inProjects = [...changes].some(([id, c]) => 'sort_order' in c && open.get(id)?.project_id);
+        const out = [head, ...text];
+        if (!moved) out[0] += ' · порядок тот же, но у части задач совпадают номера — закрепляю его';
+        else if (!text.length) {
+          out.push(byProjects(st, list) && ![...changes.values()].some((c) => 'sort_order' in c)
+            ? 'На экране ничего не меняется, общий порядок виден в «Списком».' : 'На экране сейчас ничего не меняется.');
+        }
+        const rest = has('order') ? [...open.values()].filter((t) => !ids.includes(t.id)) : [];
+        if (rest.length) out.push(`Не названы, остаются ниже: ${rest.map((t) => q(t.title)).join(', ')}`);
+        if (byProjects(st, list) && (text.length || inProjects)) {
+          out.push((inProjects ? 'Порядок меняется и в самих проектах. ' : '') + 'Общий порядок на день виден в «Списком».');
+        }
+        if (moved) { const was = undoOrders(st, list, today, isSimulated); effects.push(() => { undo.unshift(...was.map((u) => ({ op: n, ...u }))); }); }
+        writeOrder(changes);
+        lines.push(out.join('\n   '));
+        break;
+      }
+
+      case 'move_task': {
+        const t = has('task') ? lookup(o.task, 'task', 'task') : (err('task: нужен id задачи или ref'), undefined);
+        const list = listArg();
+        const said = ['to', 'before', 'after'].filter(has);
+        if (said.length !== 1) err('нужно ровно одно из трёх: to, before или after');
+        if (has('to') && o.to !== 'first' && o.to !== 'last') err('to: first или last');
+        const near = said.length === 1 && !has('to') ? lookup(o[said[0]], 'task', said[0]) : undefined;
+        if (t && near && t.id === near.id) err(`${said[0]}: это та же задача`);
+        if (t && t.status !== 'open') err(`задача ${q(t.title)} ${closedText(t)}: двигать можно только открытую`);
+        if (opErrors.length || !t || !list) break;
+        const groups = screenGroups(st, list, today, isSimulated);
+        const g = groups.find((x) => x.tasks.includes(t));
+        if (!g) { err(`задачи ${q(t.title)} нет в списке ${listName(list)}`); break; }
+        if (g.pinned && g.tasks[0] === t) { err(`${q(t.title)} — пружина, она закреплена первой: двигать её нельзя`); break; }
+        if (near && !groups.some((x) => x.tasks.includes(near))) { err(`${said[0]}: задачи ${q(near.title)} нет в списке ${listName(list)}`); break; }
+        if (near && !g.tasks.includes(near)) { err(`${q(near.title)} в другой группе: порядок не меняет дату, проект и приоритет`); break; }
+        const others = g.tasks.filter((x) => x !== t);
+        const index = near ? others.indexOf(near) + (has('after') ? 1 : 0) : o.to === 'first' ? 0 : others.length;
+        const changes = moveIn(g, t, index);
+        const where = g.pinned && index === 0 ? `сразу под пружиной ${q(g.tasks[0].title)}`
+          : near ? `${has('after') ? 'после' : 'перед'} ${q(near.title)}`
+            : (o.to === 'first' ? 'первой' : 'последней') + (list.view === 'inbox' ? '' : g.kind === 'priority' ? ` в блоке ${q(g.label)}` : ` в группе ${q(g.label)}`);
+        const inList = list.view === 'inbox' ? 'во „Входящих“' : list.view === 'today' ? 'в „Сегодня“' : list.view === 'plans' ? 'в „Планах“' : `в проекте ${q(list.project!.name)}`;
+        writeOrder(changes);
+        lines.push(`Передвинуть ${q(t.title)} ${inList}: ${where}${changes.size ? '' : ' · уже стоит там, порядок не меняется'}`);
+        break;
+      }
     }
 
     const decl = declared.get(String(o.ref));
@@ -927,6 +1043,15 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       warnings.push(`Задача ${q(t.title)} — ${fmtMin(t.estimate_min)}, длиннее ${fmtMin(LONG_TASK_MIN)}`);
     }
   }
+  // ── Как вернуть порядок ──
+  // Последняя сортировка отменяется первой (unshift выше); одинаковый список сортировали дважды — хватит самого раннего порядка. Закрытое этим же пакетом в order не берём.
+  const listKey = (l: ListOf) => [l.view, l.project?.id, l.date].join('|');
+  const back = undo.filter((u, i, all) => !all.slice(i + 1).some((x) => listKey(x.list) === listKey(u.list))).flatMap(({ op, list, order }) => {
+    const open = new Set(sortGroups(st, list, today, isSimulated).flatMap((g) => g.tasks).filter((t) => t.status === 'open').map((t) => t.id));
+    const ids = order.filter((id) => open.has(id));
+    return ids.length ? [{ op, operation: { op: 'sort_tasks', view: list.view, ...(list.project && { project: list.project.id }), ...(list.date && { date: list.date }), order: ids } }] : [];
+  });
+
   warnings.push(...limitWarnings(before, st, [...touchedDays], today));
 
   return {
@@ -934,6 +1059,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     preview: preview.map((l, k) => `${k + 1}. ${l}`),
     warnings,
     writes,
+    undo: back,
     refs: Object.fromEntries([...refs].filter(([, e]) => e.id).map(([k, e]) => [k, e.id!])),
   };
 }

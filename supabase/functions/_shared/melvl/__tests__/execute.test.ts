@@ -72,11 +72,16 @@ test('dry_run: true — в базу не пишется НИЧЕГО (ни вс�
     { op: 'create_task', title: 'Оплатить хостинг', priority: true },
     { op: 'update_task', task: 't-x2', priority: true },
     { op: 'complete_task', task: 't-x2' },
+    // 40_ТЗ
+    { op: 'sort_tasks', view: 'inbox', by: 'created' },
+    { op: 'sort_tasks', view: 'inbox', order: ['t-s2', 't-s1'] },
+    { op: 'move_task', task: 't-s1', view: 'inbox', to: 'first' },
   ];
   assert.deepEqual(new Set(all.map((o) => o.op)), new Set([...OPERATIONS.filter((o) => o !== 'stop_repeat')]));
   all.push({ op: 'stop_repeat', task: 't-tpl' });
   const s = snap();
   s.projects.push(project('p-old', 'Старый проект'));
+  s.tasks.push(task('t-s1', 'Помыть окна', { sort_order: 50, created_at: '2026-11-03T10:00:00Z' }), task('t-s2', 'Заточить ножи', { sort_order: 51, created_at: '2026-11-02T10:00:00Z' }));
   s.tasks.push(task('t-x2', 'Отправить письмо'), task('t-old', 'Хвост', { project_id: 'p-old' }), task('t-tpl', 'Полить кактус', { is_template: true, is_habit: true }),
     task('t-copy', 'Полить кактус', { repeat_template_id: 't-tpl', repeat_date: '2026-11-30', when_date: '2026-11-30', is_habit: true }));
   s.rules.push({ task_id: 't-tpl', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, anchor_date: '2026-11-01', next_date: '2026-12-01', end_date: null, is_habit: true });

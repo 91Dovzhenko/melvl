@@ -53,6 +53,10 @@ export type Skill = {
   created_at?: string;
 };
 
+/** Где стоит пружина или приоритетные: отдельно наверху или в общем списке. */
+export type Place = 'top' | 'list';
+export type TodayView = 'projects' | 'list';
+
 export type LogMode = 'immediately' | 'daily' | 'manual';
 
 export type RepeatKind = 'after_completion' | 'daily' | 'weekly' | 'monthly';
@@ -80,4 +84,6 @@ export type Snapshot = {
   areas: Area[]; projects: Project[]; tasks: Task[]; skills: Skill[];
   rules: RepeatRule[];
   log_mode: LogMode;
+  /** Вид «Сегодня» и места пружины и блока «Приоритет» — настройки приложения (40_ТЗ, раздел 4). */
+  today_view: TodayView; priority_place: Place; spring_place: Place;
 };

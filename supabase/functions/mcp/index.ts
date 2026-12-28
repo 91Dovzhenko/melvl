@@ -136,6 +136,7 @@ function buildServer(supabase: any) {
         ok: r.status === 'completed', written: r.writes > 0, done: r.done,
         ...(r.failed ? { failed: r.failed, not_done: r.not_done } : {}),
         warnings: r.warnings, refs: r.refs,
+        ...(r.undo.length ? { undo: r.undo } : {}),
         ...(r.failed ? { next: 'Запись остановилась на ошибке. Скажи пользователю, что выполнено, что нет, и спроси, что делать дальше. Не повторяй выполненное.' } : {}),
       };
       return r.failed ? { ...json(body), isError: true } : json(body);

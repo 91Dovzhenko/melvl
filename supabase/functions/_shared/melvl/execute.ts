@@ -3,7 +3,7 @@
 // dry_run: true — только planBatch, Db не вызывается вовсе. dry_run: false — сначала та же проверка;
 // любая ошибка — ничего не пишем. Иначе записи по порядку; упала запись — стоп и отчёт: что выполнено, что нет.
 import type { Snapshot } from './types.ts';
-import { planBatch, type PlanContext, type PlanError, type SetRepeatArgs, type TableName, type UpdateTable, type Write } from './apply.ts';
+import { planBatch, type Operation, type PlanContext, type PlanError, type SetRepeatArgs, type TableName, type UpdateTable, type Write } from './apply.ts';
 import { applyNotesEdit, NOTES_CHANGED } from './notes.ts';
 
 /** Ответ базы: error — текст ошибки (без содержимого задач), иначе успех. */
@@ -34,6 +34,8 @@ export type ApplyResult =
     warnings: string[];
     refs: Record<string, string>;
     writes: number;
+    /** Операции, которые вернут порядок до sort_tasks (40_ТЗ, 3.5); только для сортировок, записанных хотя бы частично. */
+    undo: Operation[];
   };
 
 /** Запас на разницу часов функции и базы — как в приложении (store.setRepeat). */
@@ -50,6 +52,8 @@ export async function applyBatch(snap: Snapshot, operations: unknown, dryRun: bo
   const total = plan.preview.length;
   const done: string[] = [];
   let writes = 0;
+  const wrote = new Set<number>();
+  const undo = () => plan.undo.filter((u) => wrote.has(u.op)).map((u) => u.operation);
   for (let n = 1; n <= total; n++) {
     const list = ops.get(n) ?? [];
     let ok = 0;
@@ -60,15 +64,16 @@ export async function applyBatch(snap: Snapshot, operations: unknown, dryRun: bo
           kind: 'applied', status: 'stopped', done,
           failed: { op: n, line: plan.preview[n - 1], error: r.error, partial: ok > 0 },
           not_done: plan.preview.slice(n),
-          warnings: plan.warnings, refs: plan.refs, writes,
+          warnings: plan.warnings, refs: plan.refs, writes, undo: undo(),
         };
       }
       ok++;
+      wrote.add(n);
       writes++;
     }
     done.push(plan.preview[n - 1]);
   }
-  return { kind: 'applied', status: 'completed', done, failed: null, not_done: [], warnings: plan.warnings, refs: plan.refs, writes };
+  return { kind: 'applied', status: 'completed', done, failed: null, not_done: [], warnings: plan.warnings, refs: plan.refs, writes, undo: undo() };
 }
 
 async function run(db: Db, w: Write): Promise<DbResult> {

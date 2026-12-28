@@ -99,6 +99,7 @@ export function taskView(d: Snapshot, t: Task, today: string) {
         : sk.skill ? { mode: 'project', name: `из проекта: ${sk.skill.name}`, id: sk.skill.id } : { mode: 'project', name: 'из проекта: у проекта нет навыка' },
     project: ref(p), area: ref(area),
     status: statusText(t),
+    created_at: t.created_at,
     completed_at: t.completed_at, ...(t.completed_at ? { completed_label: dayLabel(doneDayMoscow(t.completed_at), today) } : {}),
     in_logbook: !!t.logged_at,
     repeat: t.repeat_template_id ? { template_id: t.repeat_template_id, template_title: tpl?.title ?? null, habit: t.is_habit } : null,
@@ -126,7 +127,8 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       return { ok: true, data: { view: 'Входящие', count: list.length, tasks: view(list) } };
     }
     case 'today': {
-      // Тот же порядок, что «Сегодня» → «По проектам» с плашкой и блоком наверху: пружина → приоритетные → без проекта → проекты в порядке меню → области → «Вечером».
+      // Пружина → приоритетные → остальное → «Вечером». Остальное — как на экране (40_ТЗ, раздел 4): «По проектам» — без проекта → проекты
+      // в порядке меню → области; «Списком» — общий порядок дня.
       const base = done ? todayDayTasks(d.tasks, today, doneDayMoscow).filter((t) => t.status !== 'canceled')
         : d.tasks.filter((t) => isListed(t) && t.status === 'open' && isToday(t, today));
       const bySort = (a: Task, b: Task) => a.sort_order - b.sort_order || a.today_order - b.today_order;
@@ -139,6 +141,7 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
         // Пружина, за ней приоритетные в порядке блока — при любой настройке вида (37_ТЗ и 39_ТЗ, раздел 5).
         ...day.filter((t) => isSpring(t, today)),
         ...day.filter((t) => t.is_priority).sort(byToday),
+        ...(d.today_view === 'list' ? [...day].sort(byToday) : []),
         ...day.filter((t) => !t.project_id && !t.area_id),
         ...menu.flatMap((p) => day.filter((t) => t.project_id === p.id)),
         ...areas.flatMap((a) => day.filter((t) => !t.project_id && t.area_id === a.id)),
@@ -152,7 +155,8 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       return {
         ok: true,
         data: {
-          view: 'Сегодня', date: today, count: tasks.filter((t) => t.status === 'open').length,
+          view: 'Сегодня', today_view: d.today_view, priority_place: d.priority_place, spring_place: d.spring_place,
+          date: today, count: tasks.filter((t) => t.status === 'open').length,
           sums: { left: fmtMin(s.left), planned: fmtMin(s.planned), done_tasks: s.done, total_tasks: s.total, priority_left: est(priorityLeft) },
           overdue: tasks.filter((t) => t.status === 'open' && t.when_date! < today).length,
           evening: evening.length,
@@ -168,7 +172,7 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       const start = from <= today ? addDays(today, 1) : from;
       const list = d.tasks.filter((t) => visible(t, done) && !t.someday && t.when_date !== null && t.when_date >= start && t.when_date <= to)
         .sort((a, b) => (a.when_date! < b.when_date! ? -1 : a.when_date! > b.when_date! ? 1
-          : Number(isSpring(b, b.when_date!)) - Number(isSpring(a, a.when_date!)) || a.today_order - b.today_order));
+          : Number(isSpring(b, b.when_date!)) - Number(isSpring(a, a.when_date!)) || a.sort_order - b.sort_order));
       const days = new Map<string, Task[]>();
       for (const t of list) days.set(t.when_date!, [...(days.get(t.when_date!) ?? []), t]);
       return {

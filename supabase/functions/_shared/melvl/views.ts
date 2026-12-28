@@ -1,5 +1,6 @@
 // Правила списков приложения, которые нужны и функции `mcp` (30_ТЗ). Приложение берёт их отсюда (src/lib/views.ts).
-import type { Area, Project, Skill, Task } from './types.ts';
+import { isSpring } from './spring.ts';
+import type { Area, Place, Project, Skill, Task } from './types.ts';
 
 export const byOrder = (a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order;
 
@@ -136,5 +137,74 @@ export function orderProjectTasks(list: Task[], all: Task[], rules: RuleLite[], 
     const A = g.get(a.id)!, B = g.get(b.id)!;
     return A.rank - B.rank || (A.date < B.date ? -1 : A.date > B.date ? 1 : 0) || a.sort_order - b.sort_order
       || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
+  });
+}
+
+/** В проекте в блок «Приоритет» идут все приоритетные, кроме шаблона повтора: он выделен на своём месте (39_ТЗ, раздел 0). */
+export const inProjectBlock = (t: Task) => t.is_priority && !t.is_template;
+
+/** Список проекта (уже в своём порядке) → блок «Приоритет» и остальное; порядок в обоих прежний (39_ТЗ, 4.3). */
+export function splitProjectPriority(list: Task[], place: Place | undefined): { block: Task[]; rest: Task[] } {
+  if (place !== 'top') return { block: [], rest: list };
+  return { block: list.filter(inProjectBlock), rest: list.filter((t) => !inProjectBlock(t)) };
+}
+
+// ───────────── «Сегодня» и «Планы» ─────────────
+
+export type Group = { key: string; kind: 'spring' | 'priority' | 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
+
+/**
+ * «Сегодня»: без проекта (без заголовка) → проекты в порядке меню → задачи областей → «Вечером».
+ * springPlace = 'top' — пружина дня отдельной группой наверху, из своей группы уходит (37_ТЗ, 4.1).
+ * priorityPlace = 'top' — под ней блок «Приоритет»: простой список в порядке today_order (39_ТЗ, 4.2); пружина из общего списка — первая в нём.
+ */
+export function todayGroups(d: { tasks: Task[]; projects: Project[]; areas: Area[] }, today: string, flat: boolean, springPlace: Place = 'list',
+  priorityPlace: Place = 'list'): Group[] {
+  // Порядок (19_ТЗ): «По проектам» — внутри группы проекта тот же, что в проекте (sort_order);
+  // «Списком» и «Вечером» — свой порядок «Сегодня» (today_order).
+  const byToday = (a: Task, b: Task) => a.today_order - b.today_order || a.sort_order - b.sort_order;
+  const bySort = (a: Task, b: Task) => a.sort_order - b.sort_order || a.today_order - b.today_order;
+  const all = d.tasks.filter((t) => isListed(t) && isToday(t, today));
+  const spring = springPlace === 'top' ? all.find((t) => isSpring(t, today)) : undefined;
+  const block = priorityPlace === 'top'
+    ? all.filter((t) => t.is_priority && !t.when_evening && t !== spring).sort((a, b) => Number(isSpring(b, today)) - Number(isSpring(a, today)) || byToday(a, b)) : [];
+  const day = all.filter((t) => !t.when_evening && t !== spring && !block.includes(t)).sort(flat ? byToday : bySort);
+  const evening = all.filter((t) => t.when_evening).sort(byToday);
+  const groups: Group[] = [];
+  // Плашка и блок добавляются в конце, первыми: ниже groups[0] — группа «без проекта».
+  if (flat) {
+    groups.push({ key: 'flat', kind: 'none', tasks: day });
+  } else {
+    groups.push({ key: 'none', kind: 'none', tasks: day.filter((t) => !t.project_id && !t.area_id) });
+    for (const p of projectsInMenuOrder(d)) {
+      groups.push({ key: p.id, kind: 'project', project: p, tasks: day.filter((t) => t.project_id === p.id) });
+    }
+    for (const a of [...d.areas].sort(byOrder)) {
+      groups.push({ key: a.id, kind: 'area', area: a, tasks: day.filter((t) => !t.project_id && t.area_id === a.id) });
+    }
+    // Задачи проектов, которых нет в меню (например, перенесённых в Журнал), — без заголовка.
+    const shown = new Set(groups.flatMap((g) => g.tasks.map((t) => t.id)));
+    const rest = day.filter((t) => !shown.has(t.id));
+    if (rest.length) groups[0].tasks.push(...rest);
+  }
+  groups.push({ key: 'evening', kind: 'evening', tasks: evening });
+  if (block.length) groups.unshift({ key: 'priority', kind: 'priority', tasks: block });
+  if (spring) groups.unshift({ key: 'spring', kind: 'spring', tasks: [spring] });
+  return groups.filter((g) => g.tasks.length > 0);
+}
+
+/**
+ * Дни «Планов» (tasks — по дате и sort_order). Пружина — первая в своём дне, sort_order не меняется (37_ТЗ, 4.3).
+ * order — тот же день для расчёта порядка новой задачи: пружина считается стоящей перед остальными,
+ * чтобы задача, созданная под ней, встала сразу под ней.
+ */
+export function planDays(tasks: Task[]): { key: string; list: Task[]; order: Task[] }[] {
+  return [...new Set(tasks.map((t) => t.when_date!))].map((key) => {
+    const day = tasks.filter((t) => t.when_date === key);
+    const spring = day.find((t) => isSpring(t, key));
+    if (!spring) return { key, list: day, order: day };
+    const rest = day.filter((t) => t !== spring);
+    const first = rest[0]?.sort_order ?? spring.sort_order + 1;
+    return { key, list: [spring, ...rest], order: [{ ...spring, sort_order: Math.min(spring.sort_order, first - 1) }, ...rest] };
   });
 }

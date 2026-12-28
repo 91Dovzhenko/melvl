@@ -2,31 +2,8 @@
 // Порядок хранится дробным числом (sort_order / today_order — double precision): перестановка меняет одну запись —
 // новое значение между соседями. Если соседи совпадают (например, копия повтора унаследовала sort_order шаблона)
 // или зазор исчерпан — группа перенумеровывается целиком (редкий случай).
-
-export type Ordered = { id: string; order: number };
-export type OrderChange = { id: string; order: number };
-
-const EPS = 1e-6;
-
-/**
- * Поставить элемент movingId на позицию index в списке others (others — в порядке показа, без самого элемента).
- * Возвращает изменения порядка: обычно одно — у перетаскиваемого; при совпадении соседей — всю группу.
- * current — текущее значение (список пуст — порядок не меняется).
- */
-export function placeAt(others: Ordered[], index: number, movingId: string, current: number): OrderChange[] {
-  const i = Math.max(0, Math.min(index, others.length));
-  const prev = others[i - 1], next = others[i];
-  if (!prev && !next) return [{ id: movingId, order: current }];
-  if (!prev) return [{ id: movingId, order: next.order - 1 }];
-  if (!next) return [{ id: movingId, order: prev.order + 1 }];
-  if (next.order - prev.order > EPS) return [{ id: movingId, order: (prev.order + next.order) / 2 }];
-  // Соседи совпадают или стоят не по порядку — перенумеровать группу с шагом 1 от первого значения.
-  const ids = [...others.slice(0, i).map((o) => o.id), movingId, ...others.slice(i).map((o) => o.id)];
-  const start = Math.min(others[0].order, current);
-  const was = new Map(others.map((o) => [o.id, o.order]));
-  was.set(movingId, current);
-  return ids.map((id, k) => ({ id, order: start + k })).filter((c) => c.id === movingId || was.get(c.id) !== c.order);
-}
+// placeAt и slotUnderSpring — общие с функцией `mcp` (40_ТЗ, 3.3).
+export { placeAt, slotUnderSpring, type OrderChange, type Ordered } from '../../supabase/functions/_shared/melvl/order.ts';
 
 /**
  * Позиция плашки в списке, где часть мест недопустима (проект: задача не уходит из своей группы).
@@ -46,10 +23,6 @@ export function resolveSlot(groups: string[], own: string, desired: number, orig
   for (const i of allowed) if (Math.abs(i - d) < Math.abs(best - d)) best = i;
   return { index: best, valid: false };
 }
-
-/** Место в списке, где пружина всегда первая («Планы» — 37_ТЗ, блок «Приоритет» — 39_ТЗ): выше неё не поставить, сама она не двигается. */
-export const slotUnderSpring = (desired: number, movingSpring: boolean, firstIsSpring: boolean) =>
-  (movingSpring ? 0 : firstIsSpring ? Math.max(1, desired) : desired);
 
 /** Списки «Сегодня»: ключ группы — проект, область, 'none' (без проекта), 'flat' («Списком»), 'evening'. */
 export type TodayDrop =

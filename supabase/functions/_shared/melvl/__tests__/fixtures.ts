@@ -30,7 +30,8 @@ export function skill(id: string, name: string, extra: Partial<Skill> = {}): Ski
 }
 
 export function snapshot(o: Partial<Snapshot> = {}): Snapshot {
-  return { areas: [], projects: [], tasks: [], skills: [], rules: [] as RepeatRule[], log_mode: 'manual', ...o };
+  return { areas: [], projects: [], tasks: [], skills: [], rules: [] as RepeatRule[], log_mode: 'manual',
+    today_view: 'projects', priority_place: 'top', spring_place: 'top', ...o };
 }
 
 /** Последовательные id для вставок: new-1, new-2, … */
