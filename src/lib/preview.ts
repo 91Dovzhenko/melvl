@@ -239,27 +239,30 @@ if (state) {
     notes: 'Папка с примерами', project_id: 'p2', estimate_min: 150, repeat_template_id: 'h0', repeat_date: t });
 }
 
-// Состояния приоритетных для сверки с холстом (39_ТЗ): …/?preview&prio=none | list | spring | part | done | all | new | noest | long | tpl.
+// Состояния приоритетных для сверки с холстом (39_ТЗ): …/?preview&prio=none | list | spring | part | done | all | new | noest | long | tpl | one | over.
 // tpl — в проекте «Запуск нового лендинга» есть приоритетный шаблон повтора.
-// list — в общем списке; spring — приоритетна и пружина; всё можно сочетать с &spring=… и &springplace=list.
+// list — в общем списке; spring — приоритетна и пружина; one — одна; over — первая просрочена. Состояния сочетаются через запятую
+// (&prio=spring,list), а также с &spring=… и &springplace=list.
 const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
-const prio = query?.get('prio');
-const place = { ...(query?.get('springplace') === 'list' && { spring_place: 'list' as const }), ...(prio === 'list' && { priority_place: 'list' as const }) };
+const prio = query?.get('prio')?.split(',');
+const place = { ...(query?.get('springplace') === 'list' && { spring_place: 'list' as const }), ...(prio?.includes('list') && { priority_place: 'list' as const }) };
 if (Object.keys(place).length) PREVIEW_SEED.settings = { ...DEFAULT_SETTINGS, ...place };
 if (prio) {
   const tasks = PREVIEW_SEED.tasks!;
   const marked = tasks.filter((x) => x.is_priority && x.when_date === t);
   const done = (x: Task) => Object.assign(x, { status: 'completed', completed_at: new Date().toISOString() });
-  if (prio === 'none') for (const x of tasks) x.is_priority = false;
-  if (prio === 'spring') for (const x of tasks) if (x.spring_date) x.is_priority = true;
-  if (prio === 'part') done(marked[0]);
-  if (prio === 'done') marked.forEach(done);
-  if (prio === 'all') for (const x of tasks) if (x.when_date === t && !x.when_evening && x.status === 'open') x.is_priority = true;
-  if (prio === 'new') marked[0].when_set_at = new Date().toISOString();
-  if (prio === 'tpl') {
+  if (prio.includes('none')) for (const x of tasks) x.is_priority = false;
+  if (prio.includes('spring')) for (const x of tasks) if (x.spring_date) x.is_priority = true;
+  if (prio.includes('one')) for (const x of marked.slice(1)) x.is_priority = false;
+  if (prio.includes('over')) marked[0].when_date = addDays(t, -3);
+  if (prio.includes('part')) done(marked[0]);
+  if (prio.includes('done')) marked.forEach(done);
+  if (prio.includes('all')) for (const x of tasks) if (x.when_date === t && !x.when_evening && x.status === 'open') x.is_priority = true;
+  if (prio.includes('new')) marked[0].when_set_at = new Date().toISOString();
+  if (prio.includes('tpl')) {
     tasks.push(task({ id: 'ptpl', project_id: 'p1', title: 'Сверить план с командой', estimate_min: 30, is_template: true, is_priority: true }));
     PREVIEW_SEED.rules = [{ task_id: 'ptpl', kind: 'weekly', every: 1, unit: null, weekdays: [1], month_day: null, anchor_date: t, next_date: addDays(t, 7), end_date: null, is_habit: false }];
   }
-  if (prio === 'noest') for (const x of marked) x.estimate_min = null;
-  if (prio === 'long') marked[0].title = 'Собрать подробный сценарий ролика про то, как снимать портрет при контровом свете в маленькой комнате без вспышки';
+  if (prio.includes('noest')) for (const x of marked) x.estimate_min = null;
+  if (prio.includes('long')) marked[0].title = 'Собрать подробный сценарий ролика про то, как снимать портрет при контровом свете в маленькой комнате без вспышки';
 }

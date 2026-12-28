@@ -16,7 +16,7 @@ import { loadSnapshot, withReferencedDeleted } from './load.ts';
 import { applyBatch } from '../_shared/melvl/execute.ts';
 import { supabaseDb } from './db.ts';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const json = (data: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 1) }] });
@@ -60,7 +60,7 @@ function buildServer(supabase: any) {
 
   server.registerTool('melvl_list_tasks', {
     title: 'Задачи раздела',
-    description: 'Задачи по одному фильтру. view: inbox — «Входящие»; today — «Сегодня» (срок ≤ сегодня, с пометками «вечером» и «просрочено», с суммой часов как в шапке «Сегодня»); plans — будущие даты (from/to, по умолчанию 14 дней с завтра); someday — «Когда-нибудь»; project — проект целиком (нужен project_id): полная заметка и notes_version, область, навык по умолчанию, квест, лимит, статус и его задачи; работает и для завершённых проектов; area — свободные задачи области без проекта (нужен area_id). include_done — добавить выполненные (по умолчанию нет). У каждой задачи — полная заметка и notes_version (нужен, чтобы заменить заметку целиком) и spring: "today" | "tomorrow" | null — пружина дня; в today и plans пружина стоит первой в своём дне. Шаблоны повторов сюда не попадают — для них melvl_list_repeats.',
+    description: 'Задачи по одному фильтру. view: inbox — «Входящие»; today — «Сегодня» (срок ≤ сегодня, с пометками «вечером» и «просрочено», с суммой часов как в шапке «Сегодня»; порядок: пружина, приоритетные, остальное, «вечером»; sums.priority_left — часы всех невыполненных приоритетных на сегодня вместе с пружиной, null — оценок нет); plans — будущие даты (from/to, по умолчанию 14 дней с завтра); someday — «Когда-нибудь»; project — проект целиком (нужен project_id): полная заметка и notes_version, область, навык по умолчанию, квест, лимит, статус и его задачи; работает и для завершённых проектов; area — свободные задачи области без проекта (нужен area_id). include_done — добавить выполненные (по умолчанию нет). У каждой задачи — полная заметка и notes_version (нужен, чтобы заменить заметку целиком) и spring: "today" | "tomorrow" | null — пружина дня; в today и plans пружина стоит первой в своём дне; priority: true | false — приоритетная (без неё день не закрыт). Шаблоны повторов сюда не попадают — для них melvl_list_repeats.',
     inputSchema: z.object({
       view: z.enum(['inbox', 'today', 'plans', 'someday', 'project', 'area']),
       project_id: z.string().optional().describe('id проекта для view = project'),
@@ -101,7 +101,7 @@ function buildServer(supabase: any) {
 
   server.registerTool('melvl_list_repeats', {
     title: 'Повторы',
-    description: 'Шаблоны повторов: название, проект или область, полная заметка и notes_version, правило словами и по полям (kind, every, unit, weekdays, month_day), следующая дата, окончание, «привычка», «Вечером», оценка, навык, id открытых копий. id шаблона нужен для update_repeat / stop_repeat.',
+    description: 'Шаблоны повторов: название, проект или область, полная заметка и notes_version, правило словами и по полям (kind, every, unit, weekdays, month_day), следующая дата, окончание, «привычка», «Вечером», priority (новые копии приоритетные), оценка, навык, id открытых копий. id шаблона нужен для update_repeat / stop_repeat.',
     inputSchema: z.object({}),
     annotations: READ_ONLY,
   }, () => run('melvl_list_repeats', (s, today) => json(listRepeats(s, today)), countOf('count')));
@@ -166,6 +166,7 @@ dry_run: false сначала проверяет весь пакет: при л�
 - when: "today" | "evening" (сегодня вечером) | "tomorrow" | "YYYY-MM-DD" | "someday" | null (убрать срок);
 - estimate: "ч:мм" или минуты, 0–24:00; null — убрать;
 - skill: id навыка из melvl_overview | "project" (как у проекта) | "none" (без навыка);
+- priority: true | false — приоритетная: задача, без которой день не закрыт. Да или нет, без лимита; не то же, что пружина. Вечерней быть не может: priority: true вместе с вечером — ошибка; priority: true у вечерней делает её дневной; перенос приоритетной на вечер приоритет снимает. Только у открытой задачи. Можно предложить, какие сделать приоритетными, выбирает пользователь;
 - место — одно из: project (id или ref) | area (id или ref) | inbox: true. inbox: true не снимает дату — во «Входящие» по-настоящему: inbox: true и when: null.
 
 Операции (поле op):
@@ -181,7 +182,7 @@ dry_run: false сначала проверяет весь пакет: при л�
 - reopen_project {project} — вернуть завершённый проект в работу, в том числе из Журнала; его задачи и повторы остаются как есть.
 - create_area {name, daily_limit?, ref?} · update_area {area, name?, daily_limit?}.
 - set_repeat — только включить повтор у задачи, у которой его нет: {task (id|ref), kind: "after_completion"|"daily"|"weekly"|"monthly", every? (1–99), unit? ("day"|"week"|"month", только after_completion), weekdays? ([1–7], 1 = пн, только weekly), month_day? (1–31, только monthly), start? ("today"|"tomorrow"|дата), end? (дата|null), habit? (true — «Это привычка»)}.
-- update_repeat {task (id шаблона или его копии), …} — изменить повтор. Чего нет в операции, то не меняется (и привычка, и окончание, и следующая дата) — передавай только то, что просили. Содержимое: title, поля заметки, estimate, skill, project|area|inbox, evening (true|false — новые копии «Вечером»). Правило: kind, every, unit, weekdays, month_day, start («Следующий раз», не раньше сегодня), end (дата|null), habit; when не бывает. Открытая копия меняется вместе с повтором, кроме полей, исправленных в ней руками; open_copy: false — копии не трогать.
+- update_repeat {task (id шаблона или его копии), …} — изменить повтор. Чего нет в операции, то не меняется (и привычка, и окончание, и следующая дата) — передавай только то, что просили. Содержимое: title, поля заметки, estimate, skill, project|area|inbox, evening (true|false — новые копии «Вечером»), priority (true|false — новые копии приоритетные; вместе с evening: true — ошибка). Правило: kind, every, unit, weekdays, month_day, start («Следующий раз», не раньше сегодня), end (дата|null), habit; when не бывает. Открытая копия меняется вместе с повтором, кроме полей, исправленных в ней руками; open_copy: false — копии не трогать.
 - stop_repeat {task}.
 - set_spring {task (id|ref), day?: "today"|"tomorrow"} — назначить пружину дня: одна задача на день, с которой он начинается (первые 20–40 минут, двигает к цели, не рутина). Без day — на день самой задачи, если это сегодня или завтра; иначе day обязателен — спроси пользователя. day отличается от даты задачи — дата меняется; вечерняя становится дневной; прежняя пружина этого дня становится обычной задачей. Нельзя: шаблон повтора, выполненная, отменённая. Кандидатов можно предложить, выбирает пользователь; не назначена — это нормально, не напоминай.
 - clear_spring {task} — снять пружину, дата задачи остаётся. Перенос пружины на другой день, на вечер или включение повтора снимает её само.

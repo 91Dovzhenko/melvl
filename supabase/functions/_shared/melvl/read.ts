@@ -9,6 +9,7 @@ import {
 } from './views.ts';
 import { describe } from './repeat.ts';
 import { notesVersion } from './notes.ts';
+import { prioritySum } from './priority.ts';
 import { isSpring, springDay } from './spring.ts';
 
 const LOG_MODE_TEXT: Record<string, string> = {
@@ -90,6 +91,8 @@ export function taskView(d: Snapshot, t: Task, today: string) {
     when,
     /** Пружина дня (37_ТЗ): на сегодня, на завтра или нет. */
     spring: springDay(t, today),
+    /** Приоритетная (39_ТЗ): без неё день не закрыт. У выполненной — пометка, с которой она вернётся в работу. */
+    priority: t.is_priority,
     estimate: est(t.estimate_min),
     skill: t.skill_id ? { mode: 'own', name: sk.skill?.name ?? '?', id: t.skill_id }
       : t.no_skill ? { mode: 'none', name: 'без навыка' }
@@ -123,7 +126,7 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       return { ok: true, data: { view: 'Входящие', count: list.length, tasks: view(list) } };
     }
     case 'today': {
-      // Тот же порядок, что «Сегодня» → «По проектам»: без проекта → проекты в порядке меню → области → «Вечером».
+      // Тот же порядок, что «Сегодня» → «По проектам» с плашкой и блоком наверху: пружина → приоритетные → без проекта → проекты в порядке меню → области → «Вечером».
       const base = done ? todayDayTasks(d.tasks, today, doneDayMoscow).filter((t) => t.status !== 'canceled')
         : d.tasks.filter((t) => isListed(t) && t.status === 'open' && isToday(t, today));
       const bySort = (a: Task, b: Task) => a.sort_order - b.sort_order || a.today_order - b.today_order;
@@ -133,8 +136,9 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       const menu = projectsInMenuOrder({ areas: d.areas.filter((a) => !a.deleted_at), projects: d.projects.filter((p) => !p.deleted_at) });
       const areas = d.areas.filter((a) => !a.deleted_at).sort(byOrder);
       const ordered: Task[] = [
-        // Пружина — первая при любой настройке вида (37_ТЗ, раздел 5).
+        // Пружина, за ней приоритетные в порядке блока — при любой настройке вида (37_ТЗ и 39_ТЗ, раздел 5).
         ...day.filter((t) => isSpring(t, today)),
+        ...day.filter((t) => t.is_priority).sort(byToday),
         ...day.filter((t) => !t.project_id && !t.area_id),
         ...menu.flatMap((p) => day.filter((t) => t.project_id === p.id)),
         ...areas.flatMap((a) => day.filter((t) => !t.project_id && t.area_id === a.id)),
@@ -143,11 +147,13 @@ export function listTasks(d: Snapshot, q: ListQuery, today: string): ReadResult<
       const tasks = [...new Set([...ordered, ...day.filter((t) => !inGroups.has(t.id)), ...evening])];
       // Суммы — как в шапке «Сегодня»: набор «день» вместе с выполненным сегодня (и перенесённым в Журнал).
       const s = todaySums(todayDayTasks(d.tasks, today, doneDayMoscow));
+      // Все невыполненные приоритетные на сегодня, вместе с пружиной: может быть больше суммы в заголовке блока.
+      const priorityLeft = prioritySum(day.filter((t) => t.is_priority));
       return {
         ok: true,
         data: {
           view: 'Сегодня', date: today, count: tasks.filter((t) => t.status === 'open').length,
-          sums: { left: fmtMin(s.left), planned: fmtMin(s.planned), done_tasks: s.done, total_tasks: s.total },
+          sums: { left: fmtMin(s.left), planned: fmtMin(s.planned), done_tasks: s.done, total_tasks: s.total, priority_left: est(priorityLeft) },
           overdue: tasks.filter((t) => t.status === 'open' && t.when_date! < today).length,
           evening: evening.length,
           tasks: view(tasks),
@@ -246,7 +252,7 @@ export function listRepeats(d: Snapshot, today: string) {
       const sk = skillOf(d, t);
       const open = d.tasks.filter((c) => c.repeat_template_id === t.id && c.status === 'open' && !c.deleted_at && !c.logged_at);
       return {
-        id: t.id, title: t.title, notes: t.notes, notes_version: notesVersion(t.notes), project: ref(p), area: ref(a), evening: t.when_evening,
+        id: t.id, title: t.title, notes: t.notes, notes_version: notesVersion(t.notes), project: ref(p), area: ref(a), evening: t.when_evening, priority: t.is_priority,
         rule: describe(r), kind: r.kind, every: r.every, unit: r.unit, weekdays: r.weekdays, month_day: r.month_day,
         next_date: r.next_date, next_label: r.next_date ? dayLabel(r.next_date, today) : (r.kind === 'after_completion' ? 'после выполнения текущей копии' : 'нет'),
         end_date: r.end_date, habit: r.is_habit, estimate: est(t.estimate_min),

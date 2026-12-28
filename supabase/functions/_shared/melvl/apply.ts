@@ -9,6 +9,7 @@ import { areaTasksOf, isOver, projectLimit, projectTasksOf } from './limits.ts';
 import { daySum, orderAfter } from './views.ts';
 import { describe, periodStart, repeatFirst, repeatNext, resumeDate } from './repeat.ts';
 import { applyNotesEdit, NOTE_FIELDS, NOTES_CHANGED, notesPreview, notesVersion, parseNotesEdit, type NotesEdit } from './notes.ts';
+import { canBePriority, keepPriority } from './priority.ts';
 import { canBeSpring, isSpring, keepSpring, springDay, springFields, springOthers, springTarget } from './spring.ts';
 import {
   parseDate, parseDefaultSkill, parseEstimate, parseLimit, parseNotes, parseQuestEstimate, parseSkill, parseTitle, parseWhen,
@@ -52,7 +53,7 @@ export type PlanContext = { now: Date; newId?: () => string };
 
 // ───────────── Справочник операций и их полей ─────────────
 
-const TASK_FIELDS = ['title', 'notes', 'when', 'estimate', 'skill', 'project', 'area', 'inbox'];
+const TASK_FIELDS = ['title', 'notes', 'when', 'estimate', 'skill', 'project', 'area', 'inbox', 'priority'];
 const PROJECT_FIELDS = ['name', 'area', 'notes', 'default_skill', 'is_quest', 'quest_estimate', 'daily_limit'];
 const RULE_FIELDS = ['kind', 'every', 'unit', 'weekdays', 'month_day', 'start', 'end', 'habit'];
 const FIELDS: Record<string, string[]> = {
@@ -71,7 +72,7 @@ const FIELDS: Record<string, string[]> = {
   create_area: ['name', 'daily_limit', 'ref'],
   update_area: ['area', 'name', 'daily_limit'],
   set_repeat: ['task', ...RULE_FIELDS],
-  update_repeat: ['task', 'title', 'estimate', 'skill', 'project', 'area', 'inbox', 'evening', ...NOTE_FIELDS, ...RULE_FIELDS, 'open_copy'],
+  update_repeat: ['task', 'title', 'estimate', 'skill', 'project', 'area', 'inbox', 'evening', 'priority', ...NOTE_FIELDS, ...RULE_FIELDS, 'open_copy'],
   stop_repeat: ['task'],
   set_spring: ['task', 'day'],
   clear_spring: ['task'],
@@ -105,7 +106,11 @@ const COPY_GROUPS: { fields: (keyof Task)[]; name: string; except: string; own: 
   { fields: ['skill_id', 'no_skill'], name: 'навык', except: 'навыка', own: 'свой' },
   { fields: ['project_id', 'area_id'], name: 'место', except: 'места', own: 'своё' },
   { fields: ['when_evening'], name: '«Вечером»', except: '«Вечером»', own: 'своё' },
+  { fields: ['is_priority'], name: 'приоритет', except: 'приоритета', own: 'свой' },
 ];
+/** В копии руками поставили другое из пары «приоритет — вечер»: её выбор главнее правки шаблона (39_ТЗ, правило 4). */
+const OWN_EVENING = { name: '', except: 'приоритета', own: 'вечер' };
+const OWN_PRIORITY = { name: '', except: '«Вечером»', own: 'приоритет' };
 
 /** Копия, которую создаст RPC в этом же пакете: настоящего id у неё ещё нет, менять её по id нельзя. */
 const SIM_COPY = 'copy:';
@@ -263,7 +268,13 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
       if (has('skill')) { const v = take(parseSkill(o.skill, st.skills)); if (v) Object.assign(f, v); }
       const pl = parsePlace();
       if (pl) Object.assign(f, pl);
+      if (has('priority')) { if (typeof o.priority === 'boolean') f.is_priority = o.priority; else err('priority: true или false'); }
       return f;
+    };
+
+    /** priority: true и вечер в одной операции — противоречие: что из двух нужно, решает пользователь (39_ТЗ, раздел 5). */
+    const checkPriority = (f: Partial<Task>) => {
+      if (f.is_priority && f.when_evening) err('задача либо приоритетная, либо вечерняя: уберите priority: true или вечер');
     };
 
     /** Поля проекта (create_project / update_project / make_project). */
@@ -318,8 +329,8 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     const update = (table: TableName, id: string, changes: Record<string, unknown>, notes?: NotesGuard) => {
       effects.push(() => {
         const row = (st[table] as (Task | Project | Area)[]).find((x) => x.id === id);
-        // Пометку пружины при переносе снимает триггер базы (0009) — следующие операции пакета должны это видеть.
-        if (row) Object.assign(row, table === 'tasks' ? keepSpring(row as Task, changes as Partial<Task>) : changes);
+        // То же делают триггеры базы (0010, потом 0009): следующие операции пакета должны это видеть.
+        if (row) Object.assign(row, table === 'tasks' ? keepSpring(row as Task, keepPriority(row as Task, changes as Partial<Task>)) : changes);
         writes.push({ op: n, kind: 'update', table, id, changes, ...(notes ? { notes } : {}) });
       });
     };
@@ -388,6 +399,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
     switch (name) {
       case 'create_task': {
         const f = taskFields();
+        checkPriority(f);
         if (!has('title')) err('title: пустое название');
         if (opErrors.length) break;
         const place = { project_id: f.project_id ?? null, area_id: f.area_id ?? null };
@@ -401,7 +413,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
           status: 'open', completed_at: null, logged_at: null,
           sort_order: orderAfter(scope, undefined, 'sort_order'),
           today_order: orderAfter(st.tasks.filter((t) => !t.deleted_at), undefined, 'today_order'),
-          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, spring_date: null, is_priority: false,
+          repeat_template_id: null, repeat_date: null, is_template: false, is_habit: false, spring_date: null, is_priority: f.is_priority ?? false,
           // Дата «Когда» поставлена сейчас (как у приложения); new_seen_at не ставим (решение 30 нояб., вариант А).
           when_set_at: f.when_date ? now : null, new_seen_at: null,
           created_at: now, deleted_at: null,
@@ -414,6 +426,7 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if ('when' in o) parts.push(whenText(row, today));
         if ('estimate' in o) parts.push(row.estimate_min === null ? 'без оценки' : fmtMin(row.estimate_min));
         if (has('skill')) parts.push(skillText(row, row.project_id));
+        if (row.is_priority) parts.push('приоритетная');
         if (row.notes) parts.push('с заметкой');
         lines.push(parts.join(' · '));
         break;
@@ -424,11 +437,20 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const t = lookup(o.task, 'task', 'task');
         if (t?.is_template) err(`${q(t.title)} — шаблон повтора: его меняет update_repeat`);
         const f = taskFields(true);
+        checkPriority(f);
+        if (t && !t.is_template && 'is_priority' in f && !canBePriority(t)) {
+          err(`${q(t.title)} ${t.status === 'completed' ? 'уже выполнена' : 'отменена'}: приоритет меняется только у открытой задачи`);
+        }
         const note = t ? notesChange('tasks', t) : undefined;
         if (note) f.notes = note.text;
         if (!Object.keys(f).length && !opErrors.length) err('нечего менять: укажите хотя бы одно поле');
         if (opErrors.length || !t) break;
-        const changes: Record<string, unknown> = { ...f };
+        const prioritySaid = 'is_priority' in f && f.is_priority !== t.is_priority;
+        if (!prioritySaid) delete f.is_priority;
+        if (!Object.keys(f).length) { lines.push(`Изменить задачу ${q(t.title)}: без изменений`); break; }
+        // Вторую половину пары «приоритет — вечер» пишем явно — она есть и в предпросмотре.
+        const full = keepPriority(t, f);
+        const changes: Record<string, unknown> = { ...full };
         if ('when_date' in f && f.when_date !== t.when_date) changes.when_set_at = f.when_date ? now : null;
         update('tasks', t.id, changes, note?.guard);
         if (has('estimate')) estimated.add(t.id);
@@ -441,7 +463,10 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if ('estimate_min' in f) parts.push(`оценка → ${f.estimate_min === null ? 'без оценки' : fmtMin(f.estimate_min!)}`);
         if ('project_id' in f) parts.push(`место → ${placeText(f as Task)}`);
         if ('skill_id' in f) parts.push('навык → ' + skillText(f as Task, ('project_id' in f ? f.project_id : t.project_id) ?? null).replace(/^навык: /, ''));
-        if (losesSpring(t, f)) parts.push('пружина снимается');
+        if (prioritySaid) parts.push(f.is_priority ? 'приоритетная' : 'приоритет снят');
+        else if (t.is_priority && full.is_priority === false) parts.push('приоритет снимается');
+        if (t.when_evening && full.when_evening === false && !('when_evening' in f)) parts.push('станет дневной');
+        if (losesSpring(t, full)) parts.push('пружина снимается');
         lines.push(`Изменить задачу ${q(t.title)}: ${parts.join(' · ') || 'без изменений'}`);
         break;
       }
@@ -632,10 +657,13 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if (!Object.keys(o).some((k) => !['op', 'task', 'open_copy'].includes(k) && has(k)) && !opErrors.length) err('нечего менять: укажите хотя бы одно поле');
 
         // ── Содержимое ──
-        const f = taskFields(true);
+        let f = taskFields(true);
         const note = notesChange('tasks', tpl);
         if (note) f.notes = note.text;
         if (has('evening')) { if (typeof o.evening === 'boolean') f.when_evening = o.evening; else err('evening: true или false'); }
+        checkPriority(f);
+        const eveningSaid = 'when_evening' in f, prioritySaid = 'is_priority' in f;
+        f = keepPriority(tpl, f);
         if (has('open_copy') && typeof o.open_copy !== 'boolean') err('open_copy: true или false');
         const touchCopies = o.open_copy !== false;
 
@@ -701,19 +729,21 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         const copyWrites: { id: string; changes: Record<string, unknown>; notes?: NotesGuard }[] = [];
         for (const c of touchCopies ? copies : []) {
           const changes: Record<string, unknown> = {};
-          const own: typeof COPY_GROUPS = [];
+          const own: { name: string; except: string; own: string }[] = [];
           for (const g of groups) {
             if (g.fields.every((k) => c[k] === f[k])) continue;
             if (g.fields.every((k) => c[k] === tpl[k])) { for (const k of g.fields) if (f[k] !== c[k]) changes[k] = f[k]; }
             else own.push(g);
           }
+          if (changes.is_priority && c.when_evening && changes.when_evening !== false) { delete changes.is_priority; own.push(OWN_EVENING); }
+          if (changes.when_evening && c.is_priority && changes.is_priority !== false) { delete changes.when_evening; own.push(OWN_PRIORITY); }
           const habitMoves = habitChanged && c.is_habit !== habit;
           const day = shortDate(c.when_date ?? c.repeat_date ?? today);
           if (Object.keys(changes).length || habitMoves) {
             copyText.push(`открытая копия на ${day} тоже меняется`
               + (own.length ? `, кроме ${own.map((g) => g.except).join(', ')}: там ${own.length === 1 ? own[0].own : 'свои'}` : '')
               + (losesSpring(c, changes) ? ', пружина с неё снимается' : ''));
-          } else if (own.length) copyText.push(`открытую копию на ${day} не трогаю: там ${own.map((g) => `${g.own} ${g.name}`).join(', ')}`);
+          } else if (own.length) copyText.push(`открытую копию на ${day} не трогаю: там ${own.map((g) => `${g.own} ${g.name}`.trim()).join(', ')}`);
           else copyText.push(`открытая копия на ${day} остаётся как есть`);
           if (habitMoves && !args) changes.is_habit = habit; // с RPC флажок копий меняет сама база
           if (!Object.keys(changes).length) continue;
@@ -761,7 +791,11 @@ export function planBatch(snap: Snapshot, input: unknown, ctx: PlanContext): Pla
         if ('skill_id' in content || 'no_skill' in content) {
           parts.push('навык → ' + skillText({ skill_id: f.skill_id ?? null, no_skill: !!f.no_skill }, (place ? f.project_id : tpl.project_id) ?? null).replace(/^навык: /, ''));
         }
-        if ('when_evening' in content) parts.push(f.when_evening ? 'новые копии — «Вечером»' : 'новые копии — не «Вечером»');
+        if ('is_priority' in content) {
+          parts.push(f.is_priority ? 'приоритетная, новые копии — тоже' : prioritySaid ? 'приоритет снят, новые копии — обычные' : 'приоритет снимается');
+        }
+        if ('when_evening' in content && !eveningSaid) parts.push('станет дневной');
+        else if ('when_evening' in content) parts.push(f.when_evening ? 'новые копии — «Вечером»' : 'новые копии — не «Вечером»');
         const endChanged = end !== cur.end_date;
         const scheduled = !!args || ruleChanged || endChanged || habitChanged || next !== cur.next_date;
         if (!Object.keys(content).length && !scheduled) {

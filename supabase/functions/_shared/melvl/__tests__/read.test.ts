@@ -69,7 +69,7 @@ test('«Сегодня»: порядок как в приложении, веч�
   assert.deepEqual(late.when, { kind: 'date', date: '2026-11-27', label: 'пт 27 нояб.', overdue: true, since: 'пт 27 нояб.' });
   assert.equal(d.tasks.at(-1).when.label, 'вечером');
   // left — открытые: 1:00 + 0:15 + 0:30 + 0:20 = 2:05; planned — с выполненным утром (0:45) = 2:50.
-  assert.deepEqual(d.sums, { left: '2:05', planned: '2:50', done_tasks: 1, total_tasks: 7 });
+  assert.deepEqual(d.sums, { left: '2:05', planned: '2:50', done_tasks: 1, total_tasks: 7, priority_left: null });
   const copy = d.tasks.find((t: any) => t.title === 'Стакан воды');
   assert.deepEqual(copy.repeat, { template_id: 'tpl', template_title: 'Стакан воды', habit: true });
   const withDone = ok(listTasks(data(), { view: 'today', include_done: true }, TODAY));
@@ -114,7 +114,7 @@ test('Повторы: правило словами, следующая дата
   assert.equal(r.count, 1);
   assert.deepEqual(
     { ...r.repeats[0] },
-    { id: 'tpl', title: 'Стакан воды', project: null, area: { id: 'a-home', name: 'Дом' }, notes: '', notes_version: notesVersion(''), evening: false,
+    { id: 'tpl', title: 'Стакан воды', project: null, area: { id: 'a-home', name: 'Дом' }, notes: '', notes_version: notesVersion(''), evening: false, priority: false,
       rule: 'Каждый день', kind: 'daily', every: 1, unit: null, weekdays: null, month_day: null, next_date: '2026-12-01',
       next_label: 'завтра', end_date: null, habit: true, estimate: '0:05', skill: null, open_copy: true, open_copy_ids: ['c1'] },
   );

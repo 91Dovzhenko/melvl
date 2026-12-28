@@ -68,6 +68,9 @@ test('dry_run: true — в базу не пишется НИЧЕГО (ни вс�
     // 37_ТЗ
     { op: 'set_spring', task: 't-x2', day: 'today' },
     { op: 'clear_spring', task: 't-x2' },
+    // 39_ТЗ
+    { op: 'create_task', title: 'Оплатить хостинг', priority: true },
+    { op: 'update_task', task: 't-x2', priority: true },
     { op: 'complete_task', task: 't-x2' },
   ];
   assert.deepEqual(new Set(all.map((o) => o.op)), new Set([...OPERATIONS.filter((o) => o !== 'stop_repeat')]));

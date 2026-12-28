@@ -116,7 +116,7 @@ try {
   check('initialize → 200', init.status === 200, JSON.stringify(init.body).slice(0, 300));
   check('инструкция сервера на месте', /dry_run: true/.test(init.body?.result?.instructions ?? ''), JSON.stringify(init.body).slice(0, 300));
   const list = await rpc(tok, 'tools/list');
-  check('версия сервера 0.5.0', init.body?.result?.serverInfo?.version === '0.5.0', JSON.stringify(init.body?.result?.serverInfo));
+  check('версия сервера 0.6.0', init.body?.result?.serverInfo?.version === '0.6.0', JSON.stringify(init.body?.result?.serverInfo));
   const names = (list.body?.result?.tools ?? []).map((t: { name: string }) => t.name).sort();
   check('шесть инструментов: пять чтения + melvl_apply', JSON.stringify(names) === JSON.stringify(['melvl_apply', 'melvl_list_repeats', 'melvl_list_tasks', 'melvl_logbook', 'melvl_overview', 'melvl_search_tasks']), JSON.stringify(names));
   check('чтение помечено «только чтение», melvl_apply — нет', (list.body?.result?.tools ?? []).every((t: any) => (t.name === 'melvl_apply') !== (t.annotations?.readOnlyHint === true)));
@@ -224,6 +224,20 @@ try {
     'update tasks t1 when_date,when_evening,someday,spring_date', `insert tasks ${newId}`, `update tasks ${newId} when_date,when_evening,someday,spring_date,when_set_at`, 'update tasks t1 spring_date']), JSON.stringify(real37.raw).slice(0, 300) + WRITES.join('; '));
   WRITES.length = 0;
 
+  // 4е. Приоритетные (39_ТЗ).
+  check('приоритет: пружина → приоритетные → остальное, поле priority, сумма вместе с пружиной', JSON.stringify(td.data?.tasks?.map((t: any) => [t.id, t.priority])) === JSON.stringify([['t2b', true], ['t1', true], ['t2', false], ['t3', false]])
+    && td.data.sums.priority_left === '0:50', JSON.stringify(td.data?.sums) + JSON.stringify(td.data?.tasks?.map((t: any) => [t.id, t.priority])));
+  check('приоритет: в повторах, в инструкции и в описании melvl_apply', rp.data?.repeats?.every((r: any) => r.priority === false) && /без которой день не закрыт/.test(init.body?.result?.instructions ?? '') && /priority: true \| false/.test(applyTool?.description ?? ''));
+  const both = await call('melvl_apply', { operations: [{ op: 'create_task', title: 'Х', when: 'evening', priority: true }, { op: 'update_task', task: 't4', priority: true }], dry_run: false });
+  check('приоритет вместе с вечером и у выполненной → ошибки, ничего не записано', both.isError && both.data?.errors?.length === 2 && /либо приоритетная, либо вечерняя/.test(both.data.errors[0].message) && /уже выполнена/.test(both.data.errors[1].message) && WRITES.length === 0, JSON.stringify(both.raw).slice(0, 400));
+  const pack39 = [{ op: 'create_task', title: 'Выбрать краску', priority: true, ref: 'c' }, { op: 'update_task', task: 't3', priority: true }, { op: 'update_task', task: 't1', when: 'evening' }, { op: 'update_task', task: 't2b', priority: true }, { op: 'update_repeat', task: 'tpl', priority: true }];
+  const dry39 = await call('melvl_apply', { operations: pack39, dry_run: true });
+  check('приоритет, dry_run: true → предпросмотр, в базу НЕ записано ничего', !dry39.isError && [/приоритетная/, /станет дневной/, /приоритет снимается/, /без изменений/, /новые копии — тоже/].every((re, i) => re.test(dry39.data?.preview?.[i] ?? '')) && WRITES.length === 0, JSON.stringify(dry39.raw).slice(0, 600) + WRITES.join('; '));
+  const real39 = await call('melvl_apply', { operations: pack39, dry_run: false });
+  check('приоритет, dry_run: false → записи по порядку, без изменений — без записи', !real39.isError && JSON.stringify(WRITES) === JSON.stringify([
+    `insert tasks ${real39.data?.refs?.c}`, 'update tasks t3 is_priority,when_evening', 'update tasks t1 when_date,when_evening,someday,is_priority', 'update tasks tpl is_priority']), JSON.stringify(real39.raw).slice(0, 300) + WRITES.join('; '));
+  WRITES.length = 0;
+
   // 5. Запросы к базе — с токеном пользователя и publishable-ключом.
   check('к базе ходит клиент пользователя (Bearer + publishable)', seen.length > 0 && seen.every((s) => s.includes('auth=bearer') && s.includes('apikey=sb_publishable_test')), seen.slice(0, 3).join('; '));
   // 6. В логах функции нет содержимого задач.
@@ -231,7 +245,7 @@ try {
   const all = logs.join('');
   const leaked = (MOCK_ROWS.tasks as unknown as { title: string }[]).filter((t) => all.includes(t.title)).map((t) => t.title);
   check('логи без названий задач', leaked.length === 0, leaked.join(', '));
-  const texts = ['КОНЕЦ_ТЕКСТ', 'Правка руками', 'Маска', 'Важно', 'Билеты', 'Полить фикус', ...MOCK_ROWS.projects.map((p) => p.name)].filter((t) => all.includes(t));
+  const texts = ['КОНЕЦ_ТЕКСТ', 'Правка руками', 'Маска', 'Важно', 'Билеты', 'Полить фикус', 'Выбрать краску', ...MOCK_ROWS.projects.map((p) => p.name)].filter((t) => all.includes(t));
   check('логи без заметок и названий проектов', texts.length === 0, texts.join(', '));
   check('в логах есть строки вызовов', /"tool":"melvl_overview"/.test(all), all.slice(0, 300));
 } finally {

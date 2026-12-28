@@ -6,7 +6,7 @@ const at = (d: string) => `${d}T09:00:00+03:00`;
 const row = (o: Record<string, unknown> & { id: string; title: string }) => ({
   project_id: null, area_id: null, notes: '', when_date: null, when_evening: false, someday: false, estimate_min: null, skill_id: null,
   deadline: null, status: 'open', completed_at: null, logged_at: null, sort_order: 1, today_order: 1, repeat_template_id: null,
-  repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null,
+  repeat_date: null, is_template: false, is_habit: false, no_skill: false, when_set_at: null, new_seen_at: null, spring_date: null, is_priority: false,
   created_at: at(addDays(T, -10)), deleted_at: null, ...o,
 });
 
@@ -20,9 +20,9 @@ export const MOCK_ROWS = {
   ],
   skills: [{ id: 's1', name: 'Столярка', branch: 'creator', icon: '', active: true, sort_order: 1, deleted_at: null }],
   tasks: [
-    row({ id: 't1', title: 'Купить доски', project_id: 'p1', when_date: T, estimate_min: 30 }),
+    row({ id: 't1', title: 'Купить доски', project_id: 'p1', when_date: T, estimate_min: 30, today_order: 2, is_priority: true }),
     row({ id: 't2', title: 'Нарисовать ёжика на крыше', project_id: 'p1', when_date: addDays(T, -2), estimate_min: 45 }),
-    row({ id: 't2b', title: 'Повесить полку', area_id: 'a1', when_date: T, spring_date: T, estimate_min: 20, sort_order: 14 }),
+    row({ id: 't2b', title: 'Повесить полку', area_id: 'a1', when_date: T, spring_date: T, estimate_min: 20, sort_order: 14, is_priority: true }),
     row({ id: 't3', title: 'Забронировать отель', project_id: 'p2', when_date: T, when_evening: true, estimate_min: 15 }),
     row({ id: 't4', title: 'Выбрать пляж', project_id: 'p2', status: 'completed', completed_at: at(addDays(T, -1)), estimate_min: 20 }),
     row({ id: 'tpl', title: 'Полить кактус', is_template: true, area_id: 'a1' }),
