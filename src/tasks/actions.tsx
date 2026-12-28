@@ -10,6 +10,7 @@ import { Pop, PopItem, PopSep, type Anchor } from '../ui/Pop';
 import { menuProjects } from '../shell/Sidebar';
 import { useEditing } from './editing';
 import { SpringDayPicker } from './spring';
+import { canBePriority } from '../../supabase/functions/_shared/melvl/priority.ts';
 import { canBeSpring, springDay, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 
 /** Действия с задачей — общие для панели, меню «…» и меню правого клика. */
@@ -165,7 +166,7 @@ export function TaskPropPicker({ task, kind, anchor, onClose }: { task: Task; ki
   return <MovePicker task={task} anchor={anchor} onClose={onClose} onPick={(to) => act.move(task, to)} />;
 }
 
-/** Меню по правому клику: Когда · Переместить · Оценка · Навык · Повторять · Пружина · Дублировать · Сделать проектом · Удалить. */
+/** Меню по правому клику: Когда · Переместить · Оценка · Навык · Повторять · Пружина · Приоритет · Дублировать · Сделать проектом · Удалить. */
 export function TaskContextMenu({ task, at, onClose }: { task: Task; at: { x: number; y: number }; onClose: () => void }) {
   const act = useTaskActions();
   const store = useStore();
@@ -190,6 +191,7 @@ export function TaskContextMenu({ task, at, onClose }: { task: Task; at: { x: nu
       {canBeSpring(task) && (springDay(task, today)
         ? item('spring', 'Снять пружину', () => setSpring(null))
         : day ? item('spring', 'Назначить пружину', () => setSpring(day)) : item('spring', 'Назначить пружину…', () => setSub('spring')))}
+      {canBePriority(task) && item('priority', task.is_priority ? 'Снять приоритет' : 'Сделать приоритетной', () => { onClose(); store.setPriority(task.id, !task.is_priority); })}
       <PopSep />
       {item('duplicate', 'Дублировать', () => { onClose(); act.duplicate(task); })}
       {item('project', 'Сделать проектом…', () => { onClose(); act.makeProject(task); })}

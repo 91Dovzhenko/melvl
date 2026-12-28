@@ -8,6 +8,7 @@ import type { Task } from '../lib/types';
 import { Icon, type IconName } from '../ui/icons';
 import { useEditing } from './editing';
 import { EstimatePicker, SkillGlyph, SkillPicker, WhenPicker } from './pickers';
+import { PriorityButton } from './priority';
 import { SpringButton, SpringDayPicker } from './spring';
 import { draftSpring, springFields, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 import { MovePicker, useTaskActions } from './actions';
@@ -110,8 +111,9 @@ export function PhoneNewTask() {
                 <button key={c.kind} type="button" className={'prop-chip' + (c.kind === 'skill' ? (sk.skill ? ' skill' : ' no-skill') : '')} onClick={open(c.kind)}>{c.node}</button>
               ))}
             </div>
-            <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+            <div style={{ display: 'flex', gap: 2, marginLeft: 'auto' }}>
               <SpringButton phoneNew on={springOn} open={pop?.kind === 'spring'} onClick={toggleSpring} />
+              <PriorityButton phoneNew on={!!f.is_priority} onClick={() => ed.patchDraft({ is_priority: !f.is_priority })} />
               {buttons.map((b) => (
                 <button key={b.kind} type="button" className="pnew-btn" aria-label={b.label} onClick={open(b.kind)}>
                   <Icon name={b.icon} size={22} color="#3E423C" />

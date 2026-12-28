@@ -1,8 +1,31 @@
-// Блок «Приоритет» и его переключатель (39_ТЗ, 4.2–4.4; спецификация, раздел 26). Правила — в общем priority.ts.
+// Кнопка приоритета, блок «Приоритет» и его переключатель (39_ТЗ, 4.2–4.4, 4.7; спецификация, раздел 26). Правила — в общем priority.ts.
 import { fmtMin } from '../lib/dates';
 import type { Task } from '../lib/types';
 import { prioritySum } from '../../supabase/functions/_shared/melvl/priority.ts';
+import { Icon } from '../ui/icons';
 import { Tip, useTip } from './spring';
+
+/** Кнопка в карточке (prop-btn) и в новой задаче на iPhone (pnew-btn). template — шаблон повтора: подсказка про новые копии. */
+export function PriorityButton({ on, template, phoneNew, onClick }: { on: boolean; template?: boolean; phoneNew?: boolean; onClick: () => void }) {
+  const { ref, id, tip, hide, on: tipOn } = useTip<HTMLButtonElement>();
+  const label = on ? 'Снять приоритет' : 'Сделать приоритетной';
+  return (
+    <>
+      <button ref={ref} type="button" className={(phoneNew ? 'pnew-btn' : 'prop-btn') + ' prio-btn'} aria-label={label} aria-pressed={on}
+        aria-describedby={tip ? id : undefined} data-prop="priority"
+        // Нажатие не забирает фокус: набираемый текст и курсор остаются на месте.
+        onMouseDown={(e) => { e.preventDefault(); hide(); }}
+        {...tipOn}
+        onClick={() => { hide(); onClick(); }}>
+        <Icon name="priority" size={phoneNew ? 20 : 17} color={on ? '#15171A' : '#3E423C'} width={on ? 2 : 1.8} />
+      </button>
+      {tip && ref.current && (
+        <Tip id={id} anchor={ref.current} title={label} onGone={hide}
+          text={template ? (on ? 'Новые копии будут обычными' : 'Новые копии будут приоритетными') : on ? 'Сейчас — приоритетная' : 'Без неё день не закрыт'} />
+      )}
+    </>
+  );
+}
 
 /** Класс секции: выполнен весь — белый, без черты; стоит на месте до переноса в Журнал. */
 export const priorityBlockCls = (tasks: Task[]) => 'group prio-block' + (tasks.every((t) => t.status !== 'open') ? ' done' : '');

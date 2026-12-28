@@ -12,6 +12,8 @@ import { WHEN_CARD_EVENT, WHEN_ROW_EVENT, useEditing } from './editing';
 import { useIsPhone } from '../ui/useIsPhone';
 import { hasLink, LinkText } from '../ui/LinkText';
 import { isNewTask } from '../lib/newTasks';
+import { PriorityButton } from './priority';
+import { canBePriority } from '../../supabase/functions/_shared/melvl/priority.ts';
 import { SpringButton, SpringDayPicker } from './spring';
 import { canBeSpring, draftSpring, springDay, springFields, springTarget } from '../../supabase/functions/_shared/melvl/spring.ts';
 import { useDndList, useDragSource, type ListSpec } from './dnd';
@@ -591,6 +593,8 @@ function CardBody({ task, phase = 'open', openMotion = 'none' }: CardProps) {
   useLayoutEffect(() => {
     const card = ref.current;
     if (!card || phase === 'frozen') return;
+    // Вернулась сюда, не успев уйти (два быстрых нажатия): обёртка ещё спрятана переездом (flip.ts), ширина — ноль. Сначала показать.
+    card.closest('.mo-gone')?.classList.remove('mo-gone');
     const h = cardHeights(card, phase === 'closing' || motionCls === 'mo-card-closed');
     card.querySelectorAll('textarea').forEach((el, i) => { el.style.height = h[i]; });
     void card.offsetHeight; // отсюда высота названия едет к раскрытой
@@ -660,6 +664,12 @@ function CardBody({ task, phase = 'open', openMotion = 'none' }: CardProps) {
     const a = document.activeElement;
     refocus.current = a instanceof HTMLTextAreaElement && ref.current?.contains(a) ? { el: a, start: a.selectionStart, end: a.selectionEnd } : null;
     setPop({ kind: 'spring', anchor: e.currentTarget });
+  };
+  // Приоритет (39_ТЗ, 4.7): так же; задача может уехать в блок или из него — карточка остаётся открытой.
+  const canPriority = !task || canBePriority(task);
+  const togglePriority = () => {
+    if (task) { saveNow(); store.setPriority(task.id, !task.is_priority); }
+    else ed.patchDraft({ is_priority: !fields.is_priority });
   };
   const pickSpring = (day: string) => {
     // Курсор вернуть до назначения: карточка может тут же уехать в другой список и взять его с собой.
@@ -746,6 +756,7 @@ function CardBody({ task, phase = 'open', openMotion = 'none' }: CardProps) {
         </div>
         <div className="card-buttons">
           {canSpring && <SpringButton on={springOn} open={pop?.kind === 'spring'} onClick={toggleSpring} />}
+          {canPriority && <PriorityButton on={!!fields.is_priority} template={fields.is_template} onClick={togglePriority} />}
           {unset.map((u) => (
             <button key={u.key} type="button" className="prop-btn" aria-label={u.label} title={u.label} data-prop={u.key} onClick={openPop(u.key)}>
               <Icon name={u.icon} size={17} color="#3E423C" />

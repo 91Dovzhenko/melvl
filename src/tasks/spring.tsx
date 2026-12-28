@@ -43,7 +43,7 @@ export function SpringButton({ on, phoneNew, open, onClick }: {
         onMouseDown={(e) => { e.preventDefault(); hide(); }}
         {...tipOn}
         onClick={(e) => { hide(); onClick(e); }}>
-        <Icon name="spring" size={phoneNew ? 22 : 17} color={on ? '#C5F25A' : '#3E423C'} />
+        <Icon name="spring" size={phoneNew ? 20 : 17} color={on ? '#C5F25A' : '#3E423C'} />
       </button>
       {visible && ref.current && (
         <Tip id={tipId} anchor={ref.current} title={label} onGone={hide}

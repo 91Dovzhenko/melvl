@@ -152,7 +152,7 @@ export function Today() {
                 </div>
               )}
               {/* Плашка не тянется, и бросить на неё нельзя — списка перетаскивания у неё нет. */}
-              <TaskList tasks={g.tasks} draftHere={firstIsNone && g.key === rest[0].key}
+              <TaskList tasks={g.tasks} draftHere={hasDraftTop && firstIsNone && g.key === rest[0].key}
                 mode={{ showProject: flat || g.kind === 'evening' || g.kind === 'spring' || g.kind === 'priority', newDots: true,
                   spring: g.kind === 'spring' ? 'top' : 'row', priority: g.kind === 'priority' ? 'block' : 'row' }}
                 drag={g.kind === 'spring' ? undefined : g.kind === 'priority' ? drops.todayPriority(inBlock) : drops.today(g.key, homeOf, placeOfGroup, inBlock)} />

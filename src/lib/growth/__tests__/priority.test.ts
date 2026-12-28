@@ -1,4 +1,4 @@
-// Приоритетные задачи (39_ТЗ, раздел 7, примеры а–м). Сегодня — пн 28 дек. 2026. Данные выдуманные.
+// Приоритетные задачи (39_ТЗ, раздел 7, примеры а–н). Сегодня — пн 28 дек. 2026. Данные выдуманные.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canBePriority, keepPriority, prioritySum, prioritySwap } from '../../../../supabase/functions/_shared/melvl/priority.ts';
@@ -6,6 +6,7 @@ import { isSpring, keepSpring } from '../../../../supabase/functions/_shared/mel
 import { simulateSetRepeat } from '../../../../supabase/functions/_shared/melvl/apply.ts';
 import type { Task } from '../../types.ts';
 import { orderProjectTasks, splitProjectPriority, todayGroups } from '../../views.ts';
+import { patchFields } from '../../draft.ts';
 import { slotUnderSpring } from '../../reorder.ts';
 import { at, project, task } from './fixtures.ts';
 
@@ -239,4 +240,20 @@ test('Приоритет · перетаскивание: пружина в бл
   assert.equal(slotUnderSpring(2, false, true), 2);
   assert.equal(slotUnderSpring(2, true, false), 0);
   assert.equal(slotUnderSpring(0, false, false), 0);
+});
+
+test('Приоритет · н) черновик: приоритет, потом «вечером» — приоритета нет; вечером, потом приоритет — дневная', () => {
+  const evening = { when_date: T, when_evening: true, someday: false };
+  const a = patchFields(patchFields({ when_date: T }, { is_priority: true }), evening);
+  assert.deepEqual([a.is_priority, a.when_evening], [false, true]);
+  const b = patchFields(patchFields({}, evening), { is_priority: true });
+  assert.deepEqual([b.is_priority, b.when_evening, b.when_date], [true, false, T]);
+  // Повторное нажатие снимает; дневной она остаётся.
+  const c = patchFields(b, { is_priority: false });
+  assert.deepEqual([c.is_priority, c.when_evening], [false, false]);
+  // Пружина и приоритет вместе; «вечером» снимает обе.
+  const both = patchFields(patchFields({}, { when_date: T, spring_date: T }), { is_priority: true });
+  assert.deepEqual([both.is_priority, both.spring_date], [true, T]);
+  const none = patchFields(both, evening);
+  assert.deepEqual([none.is_priority, none.spring_date, none.when_evening], [false, null, true]);
 });

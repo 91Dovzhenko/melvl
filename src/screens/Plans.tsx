@@ -2,7 +2,7 @@ import { useStore, useToday } from '../lib/store';
 import { addDays, fmtMin, parseISO } from '../lib/dates';
 import { isListed, planDays } from '../lib/views';
 import { TaskList } from '../tasks/TaskList';
-import { useNewTaskContext } from '../tasks/editing';
+import { useEditing, useNewTaskContext } from '../tasks/editing';
 import { useTaskDrops } from '../tasks/drops';
 import { useDnd } from '../tasks/dnd';
 import { Icon } from '../ui/icons';
@@ -25,6 +25,7 @@ export function Plans() {
   const phone = useIsPhone();
   const tomorrow = addDays(today, 1);
   const drops = useTaskDrops();
+  const ed = useEditing();
   // День-цель (19_ТЗ): задачу тянут на другой день — день подсвечен целиком.
   const dv = useDnd()?.view;
   const targetDay = dv?.over && !dv.faded && dv.over.list !== dv.origin.list && dv.over.list.startsWith('plans:') ? dv.over.list.slice(6) : null;
@@ -70,7 +71,7 @@ export function Plans() {
                 <Icon name="when" size={14} color="#8E9289" />
                 <span>{phone ? 'События — этап 3' : 'События календаря — этап 3'}</span>
               </div>
-              <TaskList tasks={list} mode={{ showProject: true, spring: 'mark', priority: 'row' }} draftHere={i === 0} drag={drops.plans(d)} />
+              <TaskList tasks={list} mode={{ showProject: true, spring: 'mark', priority: 'row' }} draftHere={i === 0 && ed.draft?.afterId == null} drag={drops.plans(d)} />
             </section>
             </PresenceItem>
           );

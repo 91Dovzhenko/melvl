@@ -2,8 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useStore } from '../lib/store';
 import { orderAfter } from '../lib/views';
 import type { Task } from '../lib/types';
-import { keepPriority } from '../../supabase/functions/_shared/melvl/priority.ts';
-import { keepSpring } from '../../supabase/functions/_shared/melvl/spring.ts';
+import { patchFields } from '../lib/draft';
 
 /** Контекст текущего раздела: что получает новая задача и в каком списке она встаёт. */
 export type NewTaskContext = {
@@ -125,7 +124,7 @@ export function EditingProvider({ children }: { children: React.ReactNode }) {
     close: () => setEditing(null),
     closeIf: (id) => setEditing((cur) => (cur === id ? null : cur)),
     requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, saveOpen, commitOpen,
-    patchDraft: (changes) => setDraft((d) => (d ? { ...d, fields: { ...d.fields, ...keepSpring(d.fields, keepPriority(d.fields, changes)) } } : d)),
+    patchDraft: (changes) => setDraft((d) => (d ? { ...d, fields: patchFields(d.fields, changes) } : d)),
   }), [selectedId, editingId, draft, requestNew, saveDraft, saveDraftAndRepeat, takePendingRepeat, register, setCommit, releaseCommit, saveOpen, commitOpen]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

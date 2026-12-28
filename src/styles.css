@@ -1566,6 +1566,7 @@ a.nav2:hover { background: var(--chip-hover); }
 /* Кнопка-виток, её подсказка (Mac) и заголовок выбора дня */
 .spring-btn[aria-expanded="true"] { background: var(--chip); }
 .spring-btn[aria-pressed="true"], .spring-btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--dark); }
+.prio-btn[aria-pressed="true"], .prio-btn[aria-pressed="true"]:hover:not(:disabled) { background: #C5F25A; }
 .spring-tip {
   position: fixed; z-index: 70; pointer-events: none; display: flex; flex-direction: column; gap: 1px; white-space: nowrap; text-align: left;
   background: var(--dark); color: #FFFFFF; border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 24px rgba(21, 23, 26, .18);
