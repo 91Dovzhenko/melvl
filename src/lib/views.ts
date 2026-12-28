@@ -20,23 +20,27 @@ export function inboxTasks(d: Pick<Data, 'tasks'>) {
   return d.tasks.filter((t) => isListed(t) && isInboxTask(t)).sort(byOrder);
 }
 
-export type Group = { key: string; kind: 'spring' | 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
+export type Group = { key: string; kind: 'spring' | 'priority' | 'none' | 'project' | 'area' | 'evening'; project?: Project; area?: Area; tasks: Task[] };
 
 /**
  * «Сегодня»: без проекта (без заголовка) → проекты в порядке меню → задачи областей → «Вечером».
  * springPlace = 'top' — пружина дня отдельной группой наверху, из своей группы уходит (37_ТЗ, 4.1).
+ * priorityPlace = 'top' — под ней блок «Приоритет»: простой список в порядке today_order (39_ТЗ, 4.2); пружина из общего списка — первая в нём.
  */
-export function todayGroups(d: Pick<Data, 'tasks' | 'projects' | 'areas'>, today: string, flat: boolean, springPlace: Settings['spring_place'] = 'list'): Group[] {
+export function todayGroups(d: Pick<Data, 'tasks' | 'projects' | 'areas'>, today: string, flat: boolean, springPlace: Settings['spring_place'] = 'list',
+  priorityPlace: Settings['priority_place'] = 'list'): Group[] {
   // Порядок (19_ТЗ): «По проектам» — внутри группы проекта тот же, что в проекте (sort_order);
   // «Списком» и «Вечером» — свой порядок «Сегодня» (today_order).
   const byToday = (a: Task, b: Task) => a.today_order - b.today_order || a.sort_order - b.sort_order;
   const bySort = (a: Task, b: Task) => a.sort_order - b.sort_order || a.today_order - b.today_order;
   const all = d.tasks.filter((t) => isListed(t) && isToday(t, today));
   const spring = springPlace === 'top' ? all.find((t) => isSpring(t, today)) : undefined;
-  const day = all.filter((t) => !t.when_evening && t !== spring).sort(flat ? byToday : bySort);
+  const block = priorityPlace === 'top'
+    ? all.filter((t) => t.is_priority && !t.when_evening && t !== spring).sort((a, b) => Number(isSpring(b, today)) - Number(isSpring(a, today)) || byToday(a, b)) : [];
+  const day = all.filter((t) => !t.when_evening && t !== spring && !block.includes(t)).sort(flat ? byToday : bySort);
   const evening = all.filter((t) => t.when_evening).sort(byToday);
   const groups: Group[] = [];
-  // Плашка добавляется в конце, первой: ниже groups[0] — группа «без проекта».
+  // Плашка и блок добавляются в конце, первыми: ниже groups[0] — группа «без проекта».
   if (flat) {
     groups.push({ key: 'flat', kind: 'none', tasks: day });
   } else {
@@ -53,12 +57,22 @@ export function todayGroups(d: Pick<Data, 'tasks' | 'projects' | 'areas'>, today
     if (rest.length) groups[0].tasks.push(...rest);
   }
   groups.push({ key: 'evening', kind: 'evening', tasks: evening });
+  if (block.length) groups.unshift({ key: 'priority', kind: 'priority', tasks: block });
   if (spring) groups.unshift({ key: 'spring', kind: 'spring', tasks: [spring] });
   return groups.filter((g) => g.tasks.length > 0);
 }
 
 export function projectTasks(d: Pick<Data, 'tasks'>, projectId: string) {
   return d.tasks.filter((t) => t.project_id === projectId && !t.deleted_at && t.status !== 'canceled').sort(byOrder);
+}
+
+/** В проекте в блок «Приоритет» идут все приоритетные, кроме шаблона повтора: он выделен на своём месте (39_ТЗ, раздел 0). */
+export const inProjectBlock = (t: Task) => t.is_priority && !t.is_template;
+
+/** Список проекта (уже в своём порядке) → блок «Приоритет» и остальное; порядок в обоих прежний (39_ТЗ, 4.3). */
+export function splitProjectPriority(list: Task[], place: Project['priority_place'] | undefined): { block: Task[]; rest: Task[] } {
+  if (place !== 'top') return { block: [], rest: list };
+  return { block: list.filter(inProjectBlock), rest: list.filter((t) => !inProjectBlock(t)) };
 }
 
 export { orderProjectTasks, PROJECT_GROUP_LABEL, projectGroupMaps, projectGroupOf } from '../../supabase/functions/_shared/melvl/views.ts';

@@ -47,6 +47,10 @@ export function resolveSlot(groups: string[], own: string, desired: number, orig
   return { index: best, valid: false };
 }
 
+/** Место в списке, где пружина всегда первая («Планы» — 37_ТЗ, блок «Приоритет» — 39_ТЗ): выше неё не поставить, сама она не двигается. */
+export const slotUnderSpring = (desired: number, movingSpring: boolean, firstIsSpring: boolean) =>
+  (movingSpring ? 0 : firstIsSpring ? Math.max(1, desired) : desired);
+
 /** Списки «Сегодня»: ключ группы — проект, область, 'none' (без проекта), 'flat' («Списком»), 'evening'. */
 export type TodayDrop =
   | { ok: false }

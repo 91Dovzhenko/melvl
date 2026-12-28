@@ -15,7 +15,7 @@ export function Inbox() {
     <>
       <BadgeHeader icon="inbox" title="Входящие" lime />
       <div style={{ marginTop: 4 }}>
-        <TaskList tasks={tasks} draftHere drag={drops.inbox()} />
+        <TaskList tasks={tasks} mode={{ priority: 'row' }} draftHere drag={drops.inbox()} />
       </div>
       <p className="foot-note">Задачи без проекта и без срока. Разберите их: назначьте «когда» или перенесите в проект.</p>
     </>

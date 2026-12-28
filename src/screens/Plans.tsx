@@ -70,7 +70,7 @@ export function Plans() {
                 <Icon name="when" size={14} color="#8E9289" />
                 <span>{phone ? 'События — этап 3' : 'События календаря — этап 3'}</span>
               </div>
-              <TaskList tasks={list} mode={{ showProject: true, spring: 'mark' }} draftHere={i === 0} drag={drops.plans(d)} />
+              <TaskList tasks={list} mode={{ showProject: true, spring: 'mark', priority: 'row' }} draftHere={i === 0} drag={drops.plans(d)} />
             </section>
             </PresenceItem>
           );

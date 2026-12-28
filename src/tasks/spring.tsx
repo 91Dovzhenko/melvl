@@ -11,13 +11,11 @@ import { dayHint } from './pickers';
 
 export type SpringOn = 'today' | 'tomorrow' | null;
 
-/** Кнопка-виток: в карточке (prop-btn) и в новой задаче на iPhone (pnew-btn). Своя подсказка вместо title — иначе их будет две. */
-export function SpringButton({ on, phoneNew, open, onClick }: {
-  on: SpringOn; phoneNew?: boolean; /** Открыт выбор дня — подсказка не нужна. */ open?: boolean; onClick: (e: React.MouseEvent<HTMLElement>) => void;
-}) {
+/** Подсказка кнопки (Mac): через 400 мс при наведении или при переходе с клавиатуры; прячется при нажатии и уходе. */
+export function useTip<T extends HTMLElement>() {
   const phone = useIsPhone();
-  const ref = useRef<HTMLButtonElement>(null);
-  const tipId = useId();
+  const ref = useRef<T>(null);
+  const id = useId();
   const timer = useRef(0);
   const [tip, setTip] = useState(false);
   const show = () => {
@@ -27,6 +25,14 @@ export function SpringButton({ on, phoneNew, open, onClick }: {
   };
   const hide = () => { window.clearTimeout(timer.current); setTip(false); };
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  return { ref, id, tip, hide, on: { onMouseEnter: show, onMouseLeave: hide, onFocus: () => { if (fromKeyboard()) show(); }, onBlur: hide } };
+}
+
+/** Кнопка-виток: в карточке (prop-btn) и в новой задаче на iPhone (pnew-btn). Своя подсказка вместо title — иначе их будет две. */
+export function SpringButton({ on, phoneNew, open, onClick }: {
+  on: SpringOn; phoneNew?: boolean; /** Открыт выбор дня — подсказка не нужна. */ open?: boolean; onClick: (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  const { ref, id: tipId, tip, hide, on: tipOn } = useTip<HTMLButtonElement>();
   const label = on ? 'Снять пружину' : 'Назначить пружину';
   const visible = tip && !open;
   return (
@@ -35,7 +41,7 @@ export function SpringButton({ on, phoneNew, open, onClick }: {
         aria-describedby={visible ? tipId : undefined} data-prop="spring"
         // Нажатие не забирает фокус: набираемый текст и курсор остаются на месте.
         onMouseDown={(e) => { e.preventDefault(); hide(); }}
-        onMouseEnter={show} onMouseLeave={hide} onFocus={() => { if (fromKeyboard()) show(); }} onBlur={hide}
+        {...tipOn}
         onClick={(e) => { hide(); onClick(e); }}>
         <Icon name="spring" size={phoneNew ? 22 : 17} color={on ? '#C5F25A' : '#3E423C'} />
       </button>
@@ -47,8 +53,8 @@ export function SpringButton({ on, phoneNew, open, onClick }: {
   );
 }
 
-/** Подсказка: под кнопкой, правый край на 8 правее неё; не выходит за край экрана, прокрутка её убирает. */
-function Tip({ id, anchor, title, text, onGone }: { id: string; anchor: HTMLElement; title: string; text: string; onGone: () => void }) {
+/** Подсказка: под кнопкой, правый край на shift (8) правее неё; не выходит за край экрана, прокрутка её убирает. */
+export function Tip({ id, anchor, title, text, shift = 8, onGone }: { id: string; anchor: HTMLElement; title: string; text: string; shift?: number; onGone: () => void }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -56,10 +62,10 @@ function Tip({ id, anchor, title, text, onGone }: { id: string; anchor: HTMLElem
     if (!el) return;
     const r = anchor.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
-    const left = Math.max(8, Math.min(r.right + 8 - el.offsetWidth, vw - el.offsetWidth - 8));
+    const left = Math.max(8, Math.min(r.right + shift - el.offsetWidth, vw - el.offsetWidth - 8));
     const below = r.bottom + 8;
     setPos({ left, top: below + el.offsetHeight > window.innerHeight - 8 ? r.top - 8 - el.offsetHeight : below });
-  }, [anchor, title, text]);
+  }, [anchor, title, text, shift]);
   const gone = useRef(onGone);
   gone.current = onGone;
   useEffect(() => {

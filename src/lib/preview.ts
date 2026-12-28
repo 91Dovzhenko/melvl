@@ -1,5 +1,5 @@
 import { addDays, todayISO } from './dates';
-import type { Data } from './store';
+import { DEFAULT_SETTINGS, type Data } from './store';
 import type { Goal, GoalMeasurement, GoalStep, Task } from './types';
 import type { SlotValue, TimeCategory, TimeDirection, TimeSlot, TimeStage } from './time/types';
 import { dayAdd, mskNow, weekStartOf } from './time/clock';
@@ -197,19 +197,21 @@ export const PREVIEW_SEED: Partial<Data> = {
     task({ project_id: 'p1', title: 'Собрать тексты для первого экрана', when_date: t, estimate_min: 45, when_set_at: at(1), spring_date: t }),
     task({ project_id: 'p1', title: 'Согласовать цвета с дизайнером', when_date: t, estimate_min: 30, status: 'completed', completed_at: new Date().toISOString() }),
     task({ project_id: 'p1', title: 'Подготовить форму заявки', when_date: addDays(t, 2), estimate_min: 60, notes: 'Поля: имя, почта' }),
-    task({ project_id: 'p1', title: 'Сделать короткую версию для соцсетей', someday: true, estimate_min: 60 }),
-    task({ project_id: 'p1', title: 'Разобрать отзывы', when_date: addDays(t, 12) }),
-    task({ project_id: 'p2', title: 'Выгрузить цифры за квартал', when_date: t, estimate_min: 90, when_set_at: at(2) }),
+    // Приоритетные (39_ТЗ): по одной в двух проектах «Сегодня», в «Планах», «Входящих» и с разными сроками в проекте.
+    task({ project_id: 'p1', title: 'Проверить тексты на ошибки', when_date: t, estimate_min: 30, when_set_at: at(1), notes: 'Сначала главная', is_priority: true }),
+    task({ project_id: 'p1', title: 'Сделать короткую версию для соцсетей', someday: true, estimate_min: 60, is_priority: true }),
+    task({ project_id: 'p1', title: 'Разобрать отзывы', when_date: addDays(t, 12), is_priority: true }),
+    task({ project_id: 'p2', title: 'Выгрузить цифры за квартал', when_date: t, estimate_min: 90, when_set_at: at(2), is_priority: true }),
     task({ project_id: 'p3', title: 'Нарисовать три скетча', when_date: t, when_evening: true, estimate_min: 60 }),
     task({ title: 'Позвонить в сервис', when_date: t, estimate_min: 15 }),
     // Для приёмки: одна отметка поднимает и навык (Речь на камеру 1 → 2), и ветку (Креатор 3 → 4).
-    task({ title: 'Записать дубли для ролика', when_date: t, estimate_min: 360, skill_id: 's3' }),
+    task({ title: 'Записать дубли для ролика', when_date: t, estimate_min: 360, skill_id: 's3', is_priority: true }),
     // Для приёмки: одна отметка даёт новый общий уровень (4 → 5) — экран поздравления.
     task({ project_id: 'p1', title: 'Собрать стратегию запуска на квартал', when_date: t, estimate_min: 1000 }),
-    task({ title: 'Идея: заметки голосом' }),
+    task({ title: 'Идея: заметки голосом', is_priority: true }),
     ...historyTasks,
     habitTemplate, ...habitCopies, ...questTasks, mixedTask, ...habitsLayout,
-    task({ title: 'Купить подарок к выходным', when_date: addDays(t, 1), estimate_min: 30 }),
+    task({ title: 'Купить подарок к выходным', when_date: addDays(t, 1), estimate_min: 30, is_priority: true }),
     task({ project_id: 'p3', title: 'Купить скетчбук', when_date: addDays(t, 1), estimate_min: 15 }),
     // Дневной лимит (28_ТЗ): «Курс по рисованию» (лимит 1:00) — сегодня ровно 1:00, завтра 1:15 → перебор только завтра.
     task({ project_id: 'p3', title: 'Повторить штриховку', when_date: addDays(t, 1), estimate_min: 60 }),
@@ -235,4 +237,24 @@ if (state) {
   if (state === 'lastproj') PREVIEW_SEED.tasks = PREVIEW_SEED.tasks!.filter((x) => x === s || !today(x) || x.project_id !== s.project_id);
   if (state === 'long') Object.assign(s, { title: 'Собрать подборку референсов для обложки ролика про свет и цвет в кадре, чтобы показать её дизайнеру до созвона',
     notes: 'Папка с примерами', project_id: 'p2', estimate_min: 150, repeat_template_id: 'h0', repeat_date: t });
+}
+
+// Состояния приоритетных для сверки с холстом (39_ТЗ): …/?preview&prio=none | list | spring | part | done | all | new | noest | long.
+// list — в общем списке; spring — приоритетна и пружина; всё можно сочетать с &spring=… и &springplace=list.
+const query = typeof location === 'undefined' ? null : new URLSearchParams(location.search);
+const prio = query?.get('prio');
+const place = { ...(query?.get('springplace') === 'list' && { spring_place: 'list' as const }), ...(prio === 'list' && { priority_place: 'list' as const }) };
+if (Object.keys(place).length) PREVIEW_SEED.settings = { ...DEFAULT_SETTINGS, ...place };
+if (prio) {
+  const tasks = PREVIEW_SEED.tasks!;
+  const marked = tasks.filter((x) => x.is_priority && x.when_date === t);
+  const done = (x: Task) => Object.assign(x, { status: 'completed', completed_at: new Date().toISOString() });
+  if (prio === 'none') for (const x of tasks) x.is_priority = false;
+  if (prio === 'spring') for (const x of tasks) if (x.spring_date) x.is_priority = true;
+  if (prio === 'part') done(marked[0]);
+  if (prio === 'done') marked.forEach(done);
+  if (prio === 'all') for (const x of tasks) if (x.when_date === t && !x.when_evening && x.status === 'open') x.is_priority = true;
+  if (prio === 'new') marked[0].when_set_at = new Date().toISOString();
+  if (prio === 'noest') for (const x of marked) x.estimate_min = null;
+  if (prio === 'long') marked[0].title = 'Собрать подробный сценарий ролика про то, как снимать портрет при контровом свете в маленькой комнате без вспышки';
 }

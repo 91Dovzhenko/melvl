@@ -1,11 +1,13 @@
-// Приоритетные задачи (39_ТЗ, раздел 7, примеры г–е, ж, л). Сегодня — пн 28 дек. 2026. Данные выдуманные.
+// Приоритетные задачи (39_ТЗ, раздел 7, примеры а–м). Сегодня — пн 28 дек. 2026. Данные выдуманные.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canBePriority, keepPriority, prioritySum, prioritySwap } from '../../../../supabase/functions/_shared/melvl/priority.ts';
 import { isSpring, keepSpring } from '../../../../supabase/functions/_shared/melvl/spring.ts';
 import { simulateSetRepeat } from '../../../../supabase/functions/_shared/melvl/apply.ts';
 import type { Task } from '../../types.ts';
-import { at, task } from './fixtures.ts';
+import { orderProjectTasks, splitProjectPriority, todayGroups } from '../../views.ts';
+import { slotUnderSpring } from '../../reorder.ts';
+import { at, project, task } from './fixtures.ts';
 
 const T = '2026-12-28';
 
@@ -120,4 +122,121 @@ test('Приоритет · сумма: только невыполненные;
   assert.equal(prioritySum([{ ...plan, estimate_min: null }]), null);
   assert.equal(prioritySum([]), null);
   assert.equal(prioritySum([{ ...plan, estimate_min: 0 }]), 0);
+});
+
+test('Приоритет · у выполненной и отменённой перенос на вечер плашки не даёт: приоритета не видно; правило в данных то же', () => {
+  const { plan } = day();
+  for (const status of ['completed', 'canceled'] as const) {
+    const t = { ...plan, status, completed_at: at(T) };
+    const e = edit(t, { when_evening: true });
+    assert.deepEqual(e.changes, { when_evening: true, is_priority: false });
+    assert.equal(e.swap, null);
+    assert.deepEqual(undo(e), t);
+  }
+});
+
+/** «Сегодня» из таблицы ТЗ: группы как [ключ, задачи]. */
+type Place = 'top' | 'list';
+const today = (d: Record<string, Task>, spring: Place, priority: Place, flat = false) => todayGroups({
+  areas: [], projects: [project('kurs', { name: 'Курс', sort_order: 1 }), project('sait', { name: 'Сайт', sort_order: 2 })],
+  tasks: Object.values(d).map((t, i) => ({ ...t, sort_order: i + 1, today_order: i + 1 })),
+} as unknown as Parameters<typeof todayGroups>[0], T, flat, spring, priority);
+const view = (groups: ReturnType<typeof today>) => groups.map((g) => [g.key, g.tasks.map((t) => t.id)]);
+const blockOf = (groups: ReturnType<typeof today>) => groups.find((g) => g.kind === 'priority')?.tasks ?? [];
+const dayTotal = (groups: ReturnType<typeof today>) => groups.flatMap((g) => g.tasks).reduce((s, t) => s + (t.estimate_min ?? 0), 0);
+
+test('Приоритет · а) пружина плашкой, блок из двух задач с суммой 1:00; группы «Курс» нет; сумма дня 4:00', () => {
+  const g = today(day(), 'top', 'top');
+  assert.deepEqual(view(g), [
+    ['spring', ['Снять ролик']], ['priority', ['Написать план урока', 'Оплатить хостинг']], ['sait', ['Собрать отзывы']], ['evening', ['Разобрать фото']],
+  ]);
+  assert.equal(prioritySum(blockOf(g)), 60);
+  assert.equal(dayTotal(g), 240);
+  assert.equal(dayTotal(today(day(), 'top', 'list')), 240);
+  // «Списком» — тот же блок.
+  assert.deepEqual(view(today(day(), 'top', 'top', true)).slice(0, 3), [
+    ['spring', ['Снять ролик']], ['priority', ['Написать план урока', 'Оплатить хостинг']], ['flat', ['Собрать отзывы']],
+  ]);
+});
+
+test('Приоритет · а) пружина наверху — единственная приоритетная: блока нет', () => {
+  const d = day();
+  const g = today({ video: d.video, reviews: d.reviews }, 'top', 'top');
+  assert.deepEqual(view(g), [['spring', ['Снять ролик']], ['sait', ['Собрать отзывы']]]);
+});
+
+test('Приоритет · б) пружина в общем списке — первая в блоке при любом порядке, сумма 2:30', () => {
+  const { video, ...others } = day();
+  for (const d of [day(), { ...others, video }]) {
+    const b = blockOf(today(d, 'list', 'top'));
+    assert.deepEqual(b.map((t) => t.id), ['Снять ролик', 'Написать план урока', 'Оплатить хостинг']);
+    assert.equal(prioritySum(b), 150);
+  }
+});
+
+test('Приоритет · в) выполненные остаются в блоке: сумма 0:45, потом суммы нет', () => {
+  const d = day();
+  d.host = { ...d.host, status: 'completed', completed_at: at(T) };
+  let b = blockOf(today(d, 'top', 'top'));
+  assert.deepEqual(b.map((t) => t.id), ['Написать план урока', 'Оплатить хостинг']);
+  assert.equal(prioritySum(b), 45);
+  d.plan = { ...d.plan, status: 'completed', completed_at: at(T) };
+  b = blockOf(today(d, 'top', 'top'));
+  assert.equal(b.length, 2);
+  assert.equal(prioritySum(b), null);
+});
+
+test('Приоритет · з) в общем списке порядок и группы — как без приоритетов', () => {
+  const plain = Object.fromEntries(Object.entries(day()).map(([k, t]) => [k, { ...t, is_priority: false }]));
+  for (const spring of ['top', 'list'] as const) for (const flat of [false, true]) {
+    assert.deepEqual(view(today(day(), spring, 'list', flat)), view(today(plain, spring, 'list', flat)));
+    // Приоритетных нет — «блоком наверху» тоже ничего не меняет.
+    assert.deepEqual(view(today(plain, spring, 'top', flat)), view(today(plain, spring, 'list', flat)));
+  }
+});
+
+test('Приоритет · и) оценок нет — блок есть, суммы нет', () => {
+  const d = day();
+  d.plan.estimate_min = null; d.host.estimate_min = null;
+  const b = blockOf(today(d, 'top', 'top'));
+  assert.equal(b.length, 2);
+  assert.equal(prioritySum(b), null);
+});
+
+test('Приоритет · к) сняли пружину — приоритет остался, задача в блоке, сумма 2:30', () => {
+  const d = day();
+  d.video = edit(d.video, { spring_date: null }).after;
+  const g = today(d, 'top', 'top');
+  assert.equal(g[0].kind, 'priority');
+  assert.deepEqual(blockOf(g).map((t) => t.id), ['Снять ролик', 'Написать план урока', 'Оплатить хостинг']);
+  assert.equal(prioritySum(blockOf(g)), 150);
+});
+
+/** Проект из примера «м». */
+const projectTasksM = () => [
+  task('позже', { project_id: 'p', when_date: '2027-01-04', estimate_min: 45, is_priority: true, sort_order: 1 }),
+  task('сегодня', { project_id: 'p', when_date: T, estimate_min: 30, is_priority: true, sort_order: 2 }),
+  task('когда-нибудь', { project_id: 'p', someday: true, estimate_min: 15, is_priority: true, sort_order: 3 }),
+  task('шаблон', { project_id: 'p', is_template: true, estimate_min: 60, is_priority: true, sort_order: 4 }),
+  task('обычная', { project_id: 'p', when_date: T, estimate_min: 20, sort_order: 5 }),
+];
+
+test('Приоритет · м) проект блоком: три задачи в порядке проекта, сумма 1:30; шаблон на своём месте', () => {
+  const list = orderProjectTasks(projectTasksM(), projectTasksM(), [], T);
+  const { block, rest } = splitProjectPriority(list, 'top');
+  const ids = (l: Task[]) => l.map((t) => t.id);
+  assert.deepEqual(ids(block), ids(list).filter((id) => ['сегодня', 'позже', 'когда-нибудь'].includes(id)));
+  assert.deepEqual(ids(block), ['сегодня', 'позже', 'когда-нибудь']);
+  assert.equal(prioritySum(block), 90);
+  assert.deepEqual(ids(rest), ids(list).filter((id) => id === 'шаблон' || id === 'обычная'));
+  assert.deepEqual(splitProjectPriority(list, 'list'), { block: [], rest: list });
+  // Приоритетен только шаблон — блока нет.
+  assert.deepEqual(splitProjectPriority(list.filter((t) => t.id === 'шаблон'), 'top').block, []);
+});
+
+test('Приоритет · перетаскивание: пружина в блоке первая, бросок выше неё встаёт сразу под ней', () => {
+  assert.equal(slotUnderSpring(0, false, true), 1);
+  assert.equal(slotUnderSpring(2, false, true), 2);
+  assert.equal(slotUnderSpring(2, true, false), 0);
+  assert.equal(slotUnderSpring(0, false, false), 0);
 });

@@ -67,7 +67,7 @@ export function useStore() {
   return s;
 }
 
-const DEFAULT_SETTINGS: Settings = {
+export const DEFAULT_SETTINGS: Settings = {
   log_mode: 'manual', today_view: 'projects', last_auto_log: null, character_seen_at: null, tree_layout: null, today_ack_at: null,
   time_summary_tables: null, time_projects_pick: null, spring_place: 'top', priority_place: 'top',
 };
@@ -384,8 +384,10 @@ export function StoreProvider({ children, offline, seed }: { children: React.Rea
       return;
     }
     if (swap) swapToast.current = SWAP_TOAST[swap];
-    // «Когда» из карточки, меню и ⌘S в отмену не пишется; если такой правкой сняли пружину — ⌘Z должен её вернуть.
-    if (table === 'tasks' && changes !== input && !recorder.current && !undoing.current && springDay(prev as Task, todayISO())) {
+    // «Когда» из карточки, меню и ⌘S в отмену не пишется; если такой правкой сняли пружину (или приоритет у выполненной) —
+    // ⌘Z должен вернуть; без плашки.
+    if (table === 'tasks' && changes !== input && !recorder.current && !undoing.current
+      && (springDay(prev as Task, todayISO()) || (prev as Task).is_priority)) {
       withUndoRef.current('Дата изменена', () => patch(table, id, input), undefined, true);
       return;
     }

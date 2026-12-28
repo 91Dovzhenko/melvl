@@ -1525,6 +1525,44 @@ a.nav2:hover { background: var(--chip-hover); }
 .spring-meta > * { flex-shrink: 0; }
 .spring-meta .meta-ico { display: inline-flex; }
 .spring-top.row-phone .row-sub { margin: 0; min-width: 0; flex-shrink: 1; font-size: 12px; line-height: 16px; }
+/* Приоритетные (39_ТЗ, раздел 26). Строка на своём месте (.prio-row): черта 6 и подложка на всю строку, соседние сливаются;
+   .prio-bar — только черта к виду пружины; .prio-in — строка внутри блока (подложка и черта — у самого блока). */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.row.prio-row, .row.prio-bar, .row.prio-in { position: relative; }
+.row.prio-row, .row.prio-bar { isolation: isolate; }
+.row.prio-row, .row.prio-row:hover, .row.prio-row.selected, .row.prio-row.selected:hover { background: transparent; }
+.prio-row::before { content: ''; position: absolute; z-index: -1; left: -4px; right: 0; top: 1px; bottom: 1px; border-radius: 9px; background: linear-gradient(90deg, #C5F25A 6px, #F0F7DC 6px); }
+.prio-row.join-up::before { top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+.prio-row.join-down::before { bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.prio-row.selected::before { background: linear-gradient(90deg, #C5F25A 6px, #E2F0BC 6px); }
+.prio-bar::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 10px; background: linear-gradient(90deg, #C5F25A 6px, transparent 6px); }
+.prio-bar.row-phone::before { border-radius: 14px; }
+.prio-bar.spring-top::before { border-radius: 13px; }
+.prio-bar.spring-top.row-phone::before { border-radius: 15px; }
+.prio-row .est, .prio-in .est { background: #FFFFFF; }
+.prio-row .row-proj, .prio-row .row-sub, .prio-in .row-proj, .prio-in .row-sub { color: #4A4E47; }
+.row-mac.prio-row .skill-hover, .prio-block:not(.done) .row-mac:not(.spring-row) .skill-hover { background: linear-gradient(90deg, rgba(240, 247, 220, 0) 0, #F0F7DC 26px); }
+.row-mac.prio-row .skill-hover { top: 1px; bottom: 1px; border-radius: 0 9px 9px 0; }
+.row-mac.prio-row.selected .skill-hover, .prio-block:not(.done) .row-mac.selected:not(.spring-row) .skill-hover { background: linear-gradient(90deg, rgba(226, 240, 188, 0) 0, #E2F0BC 26px); }
+/* Блок «Приоритет»: наверху «Сегодня» и проекта; выполнен весь (.done) — белый, без черты */
+.prio-block { position: relative; isolation: isolate; margin: 0 -17px; padding: 13px 17px 9px; }
+.prio-block::before { content: ''; position: absolute; z-index: -1; inset: 0; box-sizing: border-box; border: 1px solid #E0EBC2; border-radius: 14px; background: linear-gradient(90deg, #C5F25A 6px, #F0F7DC 6px); }
+.prio-block .group-head { border-bottom-color: #DAE7B6; }
+.prio-block .group-head h2 { font-size: 17px; }
+.prio-block .group-head .est { background: #FFFFFF; flex-shrink: 0; }
+.prio-block.done::before { border-color: #ECEEE8; background: #FFFFFF; }
+.prio-block.done .group-head { border-bottom-color: var(--line); }
+.prio-block.done .group-head h2 { color: #5F635C; }
+.prio-block:not(.done) .row:not(.spring-row):hover { background: transparent; }
+.prio-block:not(.done) .row.selected:not(.spring-row), .prio-block:not(.done) .row.selected:not(.spring-row):hover { background: #E2F0BC; }
+.prio-block .card { margin-left: -8px; margin-right: -8px; }
+.prio-block .dnd-slot { background: #DDE8BF; }
+.phone .prio-block { margin: 0 -12px; padding: 13px 12px 7px; }
+.phone .prio-block .group-head h2 { font-size: 18px; }
+/* Переключатель «блоком наверху / в общем списке», 44 × 36 */
+.prio-switch { flex-shrink: 0; }
+.prio-switch button { width: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
+.props .prio-switch, .phone .prio-switch { margin-left: auto; }
 /* Кнопка-виток, её подсказка (Mac) и заголовок выбора дня */
 .spring-btn[aria-expanded="true"] { background: var(--chip); }
 .spring-btn[aria-pressed="true"], .spring-btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--dark); }
@@ -1554,6 +1592,8 @@ body.dnd-on, body.dnd-on * { user-select: none !important; -webkit-user-select: 
 .dnd-copy > * { margin: 0 !important; background: #F5FBE6 !important; border: 1px solid #DCEFB0; border-radius: 8px; box-sizing: border-box;
   box-shadow: 0 12px 28px rgba(21, 23, 26, .18), 0 2px 6px rgba(21, 23, 26, .08); }
 .dnd-copy .est, .dnd-copy .due-chip { background: #FFFFFF !important; }
+.dnd-copy > .row::before { display: none; }
+.dnd-copy .row-proj { color: var(--icon-quiet); }
 .dnd-copy.narrow .row-proj, .dnd-copy.narrow .meta-ico, .dnd-copy.narrow .row-line > svg, .dnd-copy.narrow .new-dot,
 .dnd-copy.narrow .today-sq, .dnd-copy.narrow .due-chip, .dnd-copy.narrow .log-date { display: none !important; }
 .drop-target { background: #C5F25A !important; box-shadow: inset 0 0 0 1.5px #3D6A00; color: #15171A !important; }

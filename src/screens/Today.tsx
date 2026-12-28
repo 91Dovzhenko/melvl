@@ -5,6 +5,7 @@ import { isNewTask } from '../lib/newTasks';
 import { isListed, isToday, projectProgress, todayDayTasks, todayGroups, todaySums } from '../lib/views';
 import { TodaySumBlock } from '../ui/Sums';
 import { TaskList } from '../tasks/TaskList';
+import { PriorityHead, PrioritySwitch, priorityBlockCls } from '../tasks/priority';
 import { useEditing, useNewTaskContext } from '../tasks/editing';
 import { useTaskDrops } from '../tasks/drops';
 import { useDnd } from '../tasks/dnd';
@@ -27,11 +28,17 @@ export function Today() {
   const flat = store.settings.today_view === 'list';
   // Смена вида — без переезда строк (пункт 5: список проявляется в новом виде).
   const choose = (v: 'projects' | 'list') => { if (v !== store.settings.today_view) withoutFlip(() => store.patchSettings({ today_view: v })); };
-  // Пружина дня (37_ТЗ): «отдельно наверху» — плашка первой группой ('spring'); дальше — rest, обычные группы.
+  // Пружина дня (37_ТЗ): «отдельно наверху» — плашка первой группой ('spring'); под ней блок «Приоритет» ('priority', 39_ТЗ); дальше — rest, обычные группы.
   const place = store.settings.spring_place;
-  const groups = todayGroups(store, today, flat, place);
-  const rest = groups.filter((g) => g.kind !== 'spring');
-  const topSpring = groups.length > rest.length ? groups[0].tasks[0] : undefined;
+  const blockOnTop = store.settings.priority_place === 'top';
+  const groups = todayGroups(store, today, flat, place, store.settings.priority_place);
+  const rest = groups.filter((g) => g.kind !== 'spring' && g.kind !== 'priority');
+  // Плашка и блок для новой задачи — как будто ничего не выделено (37_ТЗ, 4.1; 39_ТЗ, 4.2).
+  const above = new Set(groups.filter((g) => !rest.includes(g)).flatMap((g) => g.tasks.map((t) => t.id)));
+  const blockIds = new Set(groups.find((g) => g.kind === 'priority')?.tasks.map((t) => t.id));
+  const inBlock = (id: string) => blockIds.has(id);
+  // Переключатель виден, когда есть что собирать: пружина наверху в блок не идёт.
+  const canGather = blockIds.size > 0 || rest.some((g) => g.tasks.some((t) => t.is_priority));
   const drops = useTaskDrops();
   // Своя дневная группа задачи (19_ТЗ): дневная — где она сейчас; вечерняя — группа её проекта (области, «без проекта»).
   const dayGroupOf = new Map(rest.filter((g) => g.kind !== 'evening').flatMap((g) => g.tasks.map((t) => [t.id, g.key] as const)));
@@ -61,8 +68,7 @@ export function Today() {
   // В «Сегодня» новая задача — с датой сегодня; под выделенной — в её же группе.
   useNewTaskContext({
     defaults: { when_date: today },
-    // Плашка наверху для новой задачи — как будто ничего не выделено: ни группы, ни проекта от неё (37_ТЗ, 4.1).
-    list: topSpring ? list.filter((t) => t.id !== topSpring.id) : list,
+    list: list.filter((t) => !above.has(t.id)),
     inheritFromSelected: ['project_id', 'area_id', 'when_evening'],
   });
 
@@ -75,12 +81,15 @@ export function Today() {
   // Смена вида «По проектам / Списком» — без этого (пункт 5).
   const groupEntries = usePresence(groups, groupKey, { scope: flat ? 'list' : 'projects' });
   const firstIsNone = rest[0]?.kind === 'none';
-  // Новая задача без места: в конце группы «без проекта», а если её нет — отдельной карточкой сразу под плашкой.
-  const draftAt = groupEntries.findIndex((e) => e.key === 'spring') + 1;
+  // Новая задача без места: в конце группы «без проекта», а если её нет — отдельной карточкой сразу под плашкой и блоком.
+  const draftAt = Math.max(...['spring', 'priority'].map((k) => groupEntries.findIndex((e) => e.key === k))) + 1;
   const draftTop = hasDraftTop && !firstIsNone ? <TaskList key="draft-top" tasks={[]} draftHere /> : null;
   // Пункт 5: плашка переключателя переезжает, список проявляется в новом виде.
   const segPlate = useSegPlate(flat ? 'list' : 'projects');
   const listFade = useFadeOnChange(flat ? 'list' : 'projects');
+
+  // Одно нажатие, без плашки; строки переезжают (39_ТЗ, 4.4 и 4.9). Mac — слева от вида, iPhone — у правого края.
+  const gather = <PrioritySwitch top={blockOnTop} tipShift={60} onToggle={() => store.patchSettings({ priority_place: blockOnTop ? 'list' : 'top' })} />;
 
   return (
     <>
@@ -91,11 +100,13 @@ export function Today() {
           <Icon name="when" size={16} color="#8E9289" />
           <span>События календаря — появятся на этапе 3</span>
         </div>
+        {canGather && !phone && gather}
         <div className="seg mo-seg" role="group" aria-label="Вид" ref={segPlate.seg}>
           <span className="mo-seg-plate" aria-hidden="true" ref={segPlate.plate} />
           <button type="button" aria-pressed={!flat} onClick={() => choose('projects')}>По проектам</button>
           <button type="button" aria-pressed={flat} onClick={() => choose('list')}>Списком</button>
         </div>
+        {canGather && phone && gather}
       </div>
 
       {newCount > 0 && (
@@ -119,7 +130,8 @@ export function Today() {
           {groupEntries.map(({ key, item: g, exiting, entering }, i) => (
             <Fragment key={key}>
             <PresenceItem flipKey={'g:' + key} exiting={exiting} entering={entering}>
-            <section className={'group' + (targetGroup === g.key ? ' drop-group' : '')}>
+            <section className={g.kind === 'priority' ? priorityBlockCls(g.tasks) : 'group' + (targetGroup === g.key ? ' drop-group' : '')}>
+              {g.kind === 'priority' && <PriorityHead tasks={g.tasks} />}
               {g.kind === 'project' && g.project && (
                 <div className="group-head">
                   <Ring size={18} progress={projectProgress(store, g.project.id)} done={g.project.status === 'completed'} />
@@ -141,8 +153,9 @@ export function Today() {
               )}
               {/* Плашка не тянется, и бросить на неё нельзя — списка перетаскивания у неё нет. */}
               <TaskList tasks={g.tasks} draftHere={firstIsNone && g.key === rest[0].key}
-                mode={{ showProject: flat || g.kind === 'evening' || g.kind === 'spring', newDots: true, spring: g.kind === 'spring' ? 'top' : 'row' }}
-                drag={g.kind === 'spring' ? undefined : drops.today(g.key, homeOf, placeOfGroup)} />
+                mode={{ showProject: flat || g.kind === 'evening' || g.kind === 'spring' || g.kind === 'priority', newDots: true,
+                  spring: g.kind === 'spring' ? 'top' : 'row', priority: g.kind === 'priority' ? 'block' : 'row' }}
+                drag={g.kind === 'spring' ? undefined : g.kind === 'priority' ? drops.todayPriority(inBlock) : drops.today(g.key, homeOf, placeOfGroup, inBlock)} />
             </section>
             </PresenceItem>
             {i === draftAt - 1 && draftTop}

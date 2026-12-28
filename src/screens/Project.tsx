@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useStore } from '../lib/store';
-import { orderProjectTasks, projectProgress, projectTasks } from '../lib/views';
+import { inProjectBlock, orderProjectTasks, projectProgress, projectTasks, splitProjectPriority } from '../lib/views';
 import { TaskList } from '../tasks/TaskList';
+import { PriorityHead, PrioritySwitch, priorityBlockCls } from '../tasks/priority';
+import { PresenceItem, usePresence } from '../lib/motion/usePresence';
 import { useNewTaskContext } from '../tasks/editing';
 import { useTaskDrops } from '../tasks/drops';
 import { Icon, Ring } from '../ui/icons';
@@ -16,6 +18,8 @@ import { PlanSumBlock } from '../ui/Sums';
 import { useToday } from '../lib/store';
 import { goTo } from '../lib/navBridge';
 import { projectLoad } from '../lib/limits';
+
+const BLOCK_KEY = () => 'priority';
 
 export function ProjectScreen() {
   const { id = '' } = useParams();
@@ -34,8 +38,14 @@ export function ProjectScreen() {
   const visible = orderProjectTasks(all.filter((t) => !t.logged_at), store.tasks, store.rules, today);
   const logged = all.filter((t) => t.logged_at);
 
-  // В проекте новая задача получает этот проект.
-  useNewTaskContext({ defaults: { project_id: id }, list: visible });
+  // Приоритетные — блоком наверху или на своих местах; у каждого проекта свой выбор (39_ТЗ, 4.3).
+  const blockOnTop = p?.priority_place === 'top';
+  const { block, rest } = splitProjectPriority(visible, p?.priority_place);
+  const blockEntries = usePresence(block.length ? [block] : [], BLOCK_KEY, { scope: id });
+  const canGather = visible.some(inProjectBlock);
+
+  // В проекте новая задача получает этот проект; строка блока для неё — как будто ничего не выделено (как в «Сегодня»).
+  useNewTaskContext({ defaults: { project_id: id }, list: rest });
 
   if (!p) {
     return (store.loading ? <div className="hint-center" /> : <Navigate to="/today" replace />);
@@ -145,6 +155,7 @@ export function ProjectScreen() {
             <Icon name="quest" size={13} color="#8E9289" width={2.2} />Сделать квестом
           </button>
         )}
+        {canGather && <PrioritySwitch top={blockOnTop} onToggle={() => store.patch('projects', p.id, { priority_place: blockOnTop ? 'list' : 'top' })} />}
       </div>
       {pop?.kind === 'skill' && (
         <SkillPicker forProject anchor={pop.anchor} onClose={() => setPop(null)} value={p.default_skill_id}
@@ -167,7 +178,18 @@ export function ProjectScreen() {
       <EditableNotes value={p.notes} onSave={(notes) => store.patch('projects', p.id, { notes })} />
 
       <div style={{ paddingTop: 18, display: 'flex', flexDirection: 'column' }}>
-        <TaskList tasks={showLogged || p.logged_at ? [...visible, ...logged] : visible} mode={{ dueChips: true, spring: 'mark' }} draftHere drag={drops.project(p.id)} />
+        <div className="groups mo-gaps" style={blockEntries.length ? undefined : { paddingTop: 0 }}>
+          {blockEntries.map(({ key, item, exiting, entering }) => (
+            <PresenceItem key={key} flipKey={'g:' + key} exiting={exiting} entering={entering}>
+              <section className={priorityBlockCls(item)}>
+                <PriorityHead tasks={item} />
+                <TaskList tasks={item} mode={{ dueChips: true, spring: 'mark', priority: 'block' }} drag={drops.project(p.id, 'block')} />
+              </section>
+            </PresenceItem>
+          ))}
+          <TaskList tasks={showLogged || p.logged_at ? [...rest, ...logged] : rest} mode={{ dueChips: true, spring: 'mark', priority: 'row' }} draftHere
+            drag={drops.project(p.id, blockOnTop ? 'rest' : 'all')} />
+        </div>
         {visible.length === 0 && !showLogged && <EmptyProjectHint phone={phone} />}
         {logged.length > 0 && !p.logged_at && (
           <button type="button" className="link-btn" onClick={() => setShowLogged((v) => !v)}>

@@ -20,9 +20,11 @@ export function keepPriority<C extends Partial<Task>>(task: Marked, changes: C):
 
 /**
  * Правило 4 поменяло время дня: 'day' — вечерняя стала дневной и приоритетной, 'evening' — приоритетная ушла на вечер, приоритет снят.
- * null — ничего такого. changes — уже после keepPriority.
+ * null — ничего такого, а также у выполненной и отменённой: приоритета у них не видно, говорить не о чем (правка после шага 1).
+ * changes — уже после keepPriority.
  */
-export function prioritySwap(task: Marked, changes: Marked): 'day' | 'evening' | null {
+export function prioritySwap(task: Marked & Partial<Pick<Task, 'status'>>, changes: Marked): 'day' | 'evening' | null {
+  if (task.status && task.status !== 'open') return null;
   const next = { ...task, ...changes };
   if (!task.is_priority && task.when_evening && next.is_priority && !next.when_evening) return 'day';
   if (task.is_priority && !task.when_evening && !next.is_priority && next.when_evening) return 'evening';
